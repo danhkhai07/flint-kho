@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { api, useApi, fmtMoney, fmtQty, fmtDateTime, normalize, DOC_TYPES, qtyStep, useLocation } from '../lib.js';
+import { api, useApi, fmtMoney, fmtQty, fmtDateTime, normalize, DOC_TYPES, qtyStep, useLocation, downloadCsv } from '../lib.js';
 import { PageHead, Modal, Field, Search, Badge, Empty, MoneyInput, Link } from '../ui.jsx';
 
 export function ItemDetail({ id, config, onClose, onEdit }) {
@@ -121,7 +121,7 @@ export function Stock({ config }) {
   const total = rows.reduce((s, r) => s + r.value, 0);
   return <>
     <PageHead title="Tồn kho" sub={`${rows.length} mã · giá trị ${fmtMoney(total)} ${config.currency.symbol}`}>
-      <a className="button" href={'/api/stock.csv?' + params} download>Xuất Excel (CSV)</a>
+      <button className="button" onClick={() => downloadCsv('/api/stock.csv?' + params, 'ton-kho.csv')}>Xuất Excel (CSV)</button>
       <Link className="button primary" to="/kiem-kho/moi">Kiểm kho</Link>
     </PageHead>
     <div className="toolbar">

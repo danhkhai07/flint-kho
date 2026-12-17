@@ -1,6 +1,22 @@
 import { useEffect, useState, useCallback } from 'react';
 
+export async function apiRaw(path, method = 'GET', data) {
+  if (import.meta.env.VITE_STATIC) {
+    const { localCall } = await import('./localApi.js');
+    const out = await localCall(path, method, data);
+    return { ok: out.status < 400, status: out.status, body: out.body };
+  }
+  const res = await fetch(path, { method, headers: data ? { 'Content-Type': 'application/json' } : undefined, body: data ? JSON.stringify(data) : undefined });
+  const isJson = res.headers.get('content-type')?.includes('json');
+  return { ok: res.ok, status: res.status, body: isJson ? await res.json().catch(() => ({})) : await res.text() };
+}
+
 export async function api(path, method = 'GET', data) {
+  if (import.meta.env.VITE_STATIC) {
+    const out = await apiRaw(path, method, data);
+    if (!out.ok) throw Object.assign(Error(out.body.error ?? 'Có lỗi xảy ra.'), { status: out.status });
+    return out.body;
+  }
   const res = await fetch(path, {
     method,
     headers: data ? { 'Content-Type': 'application/json' } : undefined,
@@ -69,3 +85,11 @@ export const DOC_TYPES = {
   supplier_return: { label: 'Phiếu trả hàng nhập', short: 'Trả hàng nhập', path: '/tra-hang-nhap', verb: 'Trả hàng nhập' },
 };
 export const STATUS = { draft: 'Phiếu tạm', completed: 'Hoàn thành', cancelled: 'Đã hủy' };
+
+export async function downloadCsv(path, filename) {
+  const out = await apiRaw(path);
+  const url = URL.createObjectURL(new Blob([out.body], { type: 'text/csv;charset=utf-8' }));
+  const a = Object.assign(document.createElement('a'), { href: url, download: filename });
+  document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}

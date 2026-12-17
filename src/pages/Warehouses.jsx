@@ -69,7 +69,7 @@ export function Settings({ config, toast }) {
       </dl></section>
     </div>
     {config.demo.enabled && <section className="card"><h2>Dữ liệu mẫu</h2>
-      <p className="muted">Bản demo có sẵn 2 kho, 14 mã hàng, 4 nhà cung cấp và lịch sử nhập xuất 4 tuần. Nạp lại để trả về trạng thái ban đầu.</p>
+      <p className="muted">{config.demo.local && 'Dữ liệu demo được lưu riêng trên trình duyệt của bạn. '}Bản demo có sẵn 2 kho, 14 mã hàng, 4 nhà cung cấp và lịch sử nhập xuất 4 tuần. Nạp lại để trả về trạng thái ban đầu.</p>
       <button className="button danger" disabled={busy} onClick={reset}>{busy ? 'Đang nạp…' : 'Nạp lại dữ liệu mẫu'}</button></section>}
   </>;
 }

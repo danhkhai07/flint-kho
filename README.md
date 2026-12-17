@@ -13,6 +13,15 @@ npm start            # http://127.0.0.1:5240, tạo kho.sqlite và nạp dữ li
 npm run dev          # (song song với npm start) giao diện Vite có hot reload
 ```
 
+### Bản tĩnh (Cloudflare Pages)
+
+```bash
+npm run build:static                      # ra dist-static/, không cần server
+npx wrangler pages deploy dist-static --project-name flint-kho
+```
+
+Bản tĩnh chạy cùng `engine.js` trong trình duyệt bằng SQLite WASM (sql.js); mỗi người xem có bộ dữ liệu demo riêng lưu trong IndexedDB. Dùng cho demo/Module Preset; bàn giao thật thì chạy bản Node.
+
 Yêu cầu Node ≥ 22.23 (dùng `node:sqlite` sẵn có, server không có dependency).
 
 | Biến môi trường | Ý nghĩa |
@@ -54,7 +63,9 @@ Yêu cầu Node ≥ 22.23 (dùng `node:sqlite` sẵn có, server không có depe
 ## Cấu trúc
 
 ```
-server.mjs         API + phục vụ giao diện (một file)
+engine.js          toàn bộ nghiệp vụ + schema SQLite, dùng chung cho Node và bản tĩnh
+server.mjs         HTTP server Node: đăng nhập, API, phục vụ giao diện
+src/localApi.js    chạy engine trong trình duyệt (bản tĩnh)
 kho.config.json    toàn bộ tùy biến theo khách
 seed/demo.json     dữ liệu mẫu
 src/               React: pages/Overview, Items (hàng + tồn), Documents (5 loại phiếu), Suppliers, Warehouses (+ cấu hình)

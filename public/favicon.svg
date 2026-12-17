@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="285" height="285" viewBox="365 576 285 285" shape-rendering="geometricPrecision"><title>Flint Software — Symbol</title><desc>Flint Software. Custom outlined wordmark and angular F monogram rebuilt from the supplied visual reference. Navy and slate lettering with faceted orange sparks and subtle vector gradients; no raster images or font dependencies.</desc><g id="symbol"><defs><linearGradient id="symbol-ink" gradientUnits="userSpaceOnUse" x1="421" y1="597" x2="500" y2="839"><stop stop-color="#122B44"/><stop offset=".48" stop-color="#0C2035"/><stop offset="1" stop-color="#071421"/></linearGradient></defs><path id="symbol-upper" fill="url(#symbol-ink)" d="M434 660 L591 597 Q594 596 594 599 V629 Q594 637 587 641 L423 724 Q421 725 421 722 V680 Q421 667 434 660 Z"/><path id="symbol-lower" fill="url(#symbol-ink)" d="M457 732 H525 Q528 732 528 735 V740 Q528 748 521 752 L478 775 C470 779 467 783 467 791 V806 C467 812 465 816 460 819 L424 839 Q421 841 421 837 V758 C421 750 425 745 432 741 L441 736 C446 733 451 732 457 732 Z"/><g id="symbol-spark"><defs>
+ <linearGradient id="symbol-ember" gradientUnits="userSpaceOnUse" x1="483" y1="716" x2="569" y2="690">
+ <stop stop-color="#FFAD25"/><stop offset=".32" stop-color="#FF871B"/><stop offset=".68" stop-color="#FF641D"/><stop offset="1" stop-color="#F04419"/>
+ </linearGradient>
+ <linearGradient id="symbol-glint" gradientUnits="userSpaceOnUse" x1="516" y1="690" x2="541" y2="710">
+ <stop stop-color="#FFF1CE" stop-opacity=".26"/><stop offset=".6" stop-color="#FFE1AD" stop-opacity=".06"/><stop offset="1" stop-color="#FFE1AD" stop-opacity="0"/>
+ </linearGradient>
+ <linearGradient id="symbol-depth" gradientUnits="userSpaceOnUse" x1="483" y1="716" x2="529" y2="716">
+ <stop stop-color="#C73408" stop-opacity=".03"/><stop offset="1" stop-color="#C73408" stop-opacity=".18"/>
+ </linearGradient>
+ </defs><path d="M477 716 L523 690 H574 L528 716 Z" fill="url(#symbol-ember)"/>
+ <path d="M477 716 L523 690 H574 L522 698 Z" fill="url(#symbol-glint)"/>
+ <path d="M477 716 L522 698 L528 716 Z" fill="url(#symbol-depth)"/></g></g></svg>

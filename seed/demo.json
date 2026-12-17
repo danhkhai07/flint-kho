@@ -1,0 +1,48 @@
+{
+  "warehouses": [
+    { "code": "K01", "name": "Kho tổng", "address": "Lô B2, KCN Quang Minh, Hà Nội" },
+    { "code": "K02", "name": "Kho cửa hàng", "address": "128 Nguyễn Trãi, Thanh Xuân, Hà Nội" }
+  ],
+  "categories": ["Điện", "Nước", "Sơn", "Dụng cụ", "Vật tư phụ"],
+  "items": [
+    { "code": "HH0001", "name": "Dây điện đôi 2x1.5mm", "unit": "Cuộn", "category": "Điện", "price": 520000, "minStock": 10, "fields": { "brand": "Cadivi", "spec": "100 m/cuộn" } },
+    { "code": "HH0002", "name": "Ổ cắm âm tường 3 chấu", "unit": "Cái", "category": "Điện", "price": 68000, "minStock": 40, "fields": { "brand": "Panasonic", "spec": "16A" } },
+    { "code": "HH0003", "name": "Aptomat 1 pha 32A", "unit": "Cái", "category": "Điện", "price": 145000, "minStock": 20, "fields": { "brand": "Schneider", "spec": "1P 32A" } },
+    { "code": "HH0004", "name": "Bóng LED tròn 12W", "unit": "Hộp", "category": "Điện", "price": 410000, "minStock": 8, "fields": { "brand": "Rạng Đông", "spec": "Hộp 10 bóng" } },
+    { "code": "HH0005", "name": "Ống nhựa PVC D21", "unit": "Mét", "category": "Nước", "price": 9500, "minStock": 200, "fields": { "brand": "Tiền Phong", "spec": "PN10" } },
+    { "code": "HH0006", "name": "Van khóa đồng D21", "unit": "Cái", "category": "Nước", "price": 86000, "minStock": 15, "fields": { "brand": "MIHA", "spec": "Ren trong" } },
+    { "code": "HH0007", "name": "Keo dán ống PVC", "unit": "Hộp", "category": "Nước", "price": 32000, "minStock": 30, "fields": { "brand": "Tiền Phong", "spec": "500 g" } },
+    { "code": "HH0008", "name": "Sơn nội thất trắng 18L", "unit": "Thùng", "category": "Sơn", "price": 1650000, "minStock": 5, "fields": { "brand": "Dulux", "spec": "18 lít" } },
+    { "code": "HH0009", "name": "Sơn lót chống kiềm 5L", "unit": "Thùng", "category": "Sơn", "price": 720000, "minStock": 6, "fields": { "brand": "Jotun", "spec": "5 lít" } },
+    { "code": "HH0010", "name": "Máy khoan cầm tay 13mm", "unit": "Chiếc", "category": "Dụng cụ", "price": 1290000, "minStock": 3, "fields": { "brand": "Bosch", "spec": "650W" } },
+    { "code": "HH0011", "name": "Thước cuộn 5m", "unit": "Cái", "category": "Dụng cụ", "price": 55000, "minStock": 20, "fields": { "brand": "Stanley", "spec": "5 m" } },
+    { "code": "HH0012", "name": "Băng keo điện", "unit": "Cuộn", "category": "Vật tư phụ", "price": 8000, "minStock": 100, "fields": { "brand": "Nano", "spec": "10 yard" } },
+    { "code": "HH0013", "name": "Vít nở nhựa 6mm", "unit": "Hộp", "category": "Vật tư phụ", "price": 25000, "minStock": 30, "fields": { "brand": "", "spec": "Hộp 100 cái" } },
+    { "code": "HH0014", "name": "Xi măng PCB40", "unit": "Bao", "category": "Vật tư phụ", "price": 98000, "minStock": 50, "fields": { "brand": "Vicem", "spec": "50 kg/bao" } }
+  ],
+  "suppliers": [
+    { "code": "NCC0001", "name": "Công ty TNHH Điện Minh Phát", "contact": "Anh Phát", "phone": "0912 345 678", "taxCode": "0108123456", "address": "Đống Đa, Hà Nội" },
+    { "code": "NCC0002", "name": "Đại lý Nhựa Tiền Phong Hà Đông", "contact": "Chị Hương", "phone": "0987 222 111", "taxCode": "0105987654", "address": "Hà Đông, Hà Nội" },
+    { "code": "NCC0003", "name": "Nhà phân phối Sơn Việt", "contact": "Anh Tuấn", "phone": "0903 456 789", "taxCode": "0101654321", "address": "Long Biên, Hà Nội", "openingPayable": 4500000 },
+    { "code": "NCC0004", "name": "Công ty CP Dụng cụ Toàn Cầu", "contact": "Chị Lan", "phone": "0868 135 246", "taxCode": "0109246813", "address": "Cầu Giấy, Hà Nội" }
+  ],
+  "documents": [
+    { "type": "receipt", "daysAgo": 26, "warehouse": "K01", "supplier": "NCC0001", "paid": 30000000, "lines": [["HH0001", 40, 455000], ["HH0002", 150, 52000], ["HH0003", 60, 118000], ["HH0004", 20, 345000], ["HH0012", 300, 5500]] },
+    { "type": "receipt", "daysAgo": 24, "warehouse": "K01", "supplier": "NCC0002", "paid": 8000000, "lines": [["HH0005", 800, 7600], ["HH0006", 40, 69000], ["HH0007", 60, 24500]] },
+    { "type": "receipt", "daysAgo": 22, "warehouse": "K01", "supplier": "NCC0003", "paid": 20000000, "lines": [["HH0008", 18, 1390000], ["HH0009", 20, 590000]] },
+    { "type": "receipt", "daysAgo": 20, "warehouse": "K01", "supplier": "NCC0004", "paid": 12000000, "lines": [["HH0010", 8, 1020000], ["HH0011", 50, 39000], ["HH0013", 80, 17000], ["HH0014", 150, 82000]] },
+    { "type": "transfer", "daysAgo": 18, "warehouse": "K01", "toWarehouse": "K02", "lines": [["HH0001", 12], ["HH0002", 60], ["HH0003", 20], ["HH0004", 6], ["HH0005", 300], ["HH0008", 6], ["HH0011", 20], ["HH0012", 120]] },
+    { "type": "issue", "daysAgo": 15, "warehouse": "K02", "reason": "sale", "note": "Công trình nhà anh Hùng, Thanh Xuân", "lines": [["HH0001", 6], ["HH0002", 35], ["HH0003", 12], ["HH0005", 180]] },
+    { "type": "issue", "daysAgo": 12, "warehouse": "K01", "reason": "production", "note": "Thi công văn phòng tầng 5 tòa Sông Đà", "lines": [["HH0008", 9], ["HH0009", 12], ["HH0014", 95]] },
+    { "type": "receipt", "daysAgo": 10, "warehouse": "K01", "supplier": "NCC0001", "paid": 0, "lines": [["HH0001", 20, 468000], ["HH0003", 30, 121000]] },
+    { "type": "supplier_return", "daysAgo": 9, "warehouse": "K01", "supplier": "NCC0002", "note": "Van lỗi ren", "lines": [["HH0006", 4, 69000]] },
+    { "type": "issue", "daysAgo": 7, "warehouse": "K02", "reason": "damage", "note": "Bóng vỡ khi vận chuyển", "lines": [["HH0004", 2]] },
+    { "type": "count", "daysAgo": 5, "warehouse": "K02", "note": "Kiểm kho định kỳ cuối tuần", "lines": [["HH0011", 19], ["HH0012", 116], ["HH0002", 25]] },
+    { "type": "issue", "daysAgo": 3, "warehouse": "K02", "reason": "sale", "note": "Khách lẻ", "lines": [["HH0002", 18], ["HH0011", 6], ["HH0012", 40]] },
+    { "type": "issue", "daysAgo": 1, "warehouse": "K01", "reason": "sale", "note": "Đại lý Hoàng Mai", "lines": [["HH0013", 62], ["HH0007", 41], ["HH0010", 5]] },
+    { "type": "receipt", "daysAgo": 0, "warehouse": "K01", "supplier": "NCC0003", "draft": true, "note": "Chờ xe giao chiều nay", "lines": [["HH0008", 10, 1395000], ["HH0009", 10, 595000]] }
+  ],
+  "payments": [
+    { "supplier": "NCC0003", "daysAgo": 8, "amount": 4500000, "method": "Chuyển khoản", "note": "Trả nợ đầu kỳ" }
+  ]
+}

@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { api, useApi, fmtMoney, fmtQty, fmtDateTime, normalize, DOC_TYPES, qtyStep, useLocation, downloadCsv } from '../lib.js';
-import { PageHead, Modal, Field, Search, Badge, Empty, MoneyInput, Link } from '../ui.jsx';
+import { PageHead, Modal, Field, Badge, Empty, MoneyInput, Link, FilterBar } from '../ui.jsx';
 
 export function ItemDetail({ id, config, onClose, onEdit }) {
   const { data, error } = useApi('/api/items/' + id);
@@ -71,21 +71,26 @@ export function ItemForm({ item, config, onClose, onSaved }) {
 
 export default function Items({ config, toast }) {
   const { data, error, reload } = useApi('/api/items');
+  const { data: categories } = useApi('/api/categories');
   const [q, setQ] = useState('');
-  const [category, setCategory] = useState('');
+  const [f, setF] = useState({ category: '', unit: '', active: '', stock: '' });
   const [editing, setEditing] = useState(null);
   const [viewing, setViewing] = useState(null);
-  const categories = useMemo(() => [...new Set((data ?? []).map((i) => i.category).filter(Boolean))].sort(), [data]);
-  const rows = (data ?? []).filter((i) => (!category || i.category === category) && normalize(i.code + ' ' + i.name + ' ' + i.barcode).includes(normalize(q)));
+  const units = useMemo(() => [...new Set((data ?? []).map((i) => i.unit))].sort(), [data]);
+  const rows = (data ?? []).filter((i) => (!f.category || i.category === f.category) && (!f.unit || i.unit === f.unit)
+    && (!f.active || String(i.active) === f.active)
+    && (!f.stock || (f.stock === 'in' ? i.on_hand > 0 : f.stock === 'out' ? i.on_hand <= 0 : i.on_hand > 0 && i.on_hand <= i.min_stock))
+    && normalize(i.code + ' ' + i.name + ' ' + i.barcode).includes(normalize(q)));
   return <>
-    <PageHead title={config.labels.item} sub={`${data?.length ?? 0} mã`}>
+    <PageHead title={config.labels.item} sub={data ? (rows.length === data.length ? `${data.length} mã` : `${rows.length} / ${data.length} mã`) : ''}>
       <button className="button primary" onClick={() => setEditing('new')}>+ Thêm {config.labels.itemShort}</button>
     </PageHead>
-    <div className="toolbar">
-      <Search value={q} onChange={setQ} placeholder="Tìm theo mã, tên, mã vạch" />
-      <select value={category} onChange={(e) => setCategory(e.target.value)} aria-label="Lọc theo nhóm">
-        <option value="">Tất cả nhóm</option>{categories.map((c) => <option key={c}>{c}</option>)}</select>
-    </div>
+    <FilterBar q={q} onQ={setQ} placeholder="Tìm theo mã, tên, mã vạch" values={f} onChange={setF} fields={[
+      { key: 'category', label: 'Nhóm', type: 'select', options: (categories ?? []).map((c) => [c, c]) },
+      { key: 'stock', label: 'Tồn kho', type: 'segmented', options: [['in', 'Còn hàng'], ['low', 'Dưới định mức'], ['out', 'Hết hàng']] },
+      { key: 'active', label: 'Trạng thái', type: 'segmented', options: [['true', 'Đang kinh doanh'], ['false', 'Ngừng kinh doanh']] },
+      { key: 'unit', label: 'Đơn vị tính', type: 'select', options: units.map((u) => [u, u]) },
+    ]} />
     {error && <p className="form-error">{error}</p>}
     <div className="table-wrap card flush"><table className="table">
       <thead><tr><th>Mã</th><th>Tên</th><th>Nhóm</th><th>ĐVT</th><th className="num">Giá vốn</th><th className="num">Giá bán</th><th className="num">Tồn</th><th /></tr></thead>
@@ -107,16 +112,15 @@ export function Stock({ config }) {
   const loc = useLocation();
   const initial = new URLSearchParams(loc.split('?')[1]).get('filter') ?? '';
   const { data: warehouses } = useApi('/api/warehouses');
-  const [wh, setWh] = useState('');
-  const [filter, setFilter] = useState(initial);
+  const { data: categories } = useApi('/api/categories');
   const [q, setQ] = useState('');
-  const [category, setCategory] = useState('');
-  useEffect(() => setFilter(initial), [initial]);
-  const params = new URLSearchParams({ ...(wh && { warehouse: wh }), ...(filter && { filter }) }).toString();
+  const [f, setF] = useState({ warehouse: '', category: '', filter: initial });
+  useEffect(() => setF((cur) => ({ ...cur, filter: initial })), [initial]);
+  const wh = f.warehouse;
+  const params = new URLSearchParams({ ...(wh && { warehouse: wh }), ...(f.filter && { filter: f.filter }), ...(f.category && { category: f.category }) }).toString();
   const { data, error } = useApi('/api/stock?' + params);
   const [viewing, setViewing] = useState(null);
-  const categories = useMemo(() => [...new Set((data ?? []).map((i) => i.category).filter(Boolean))].sort(), [data]);
-  const rows = (data ?? []).filter((i) => (!category || i.category === category) && normalize(i.code + ' ' + i.name).includes(normalize(q)));
+  const rows = (data ?? []).filter((i) => normalize(i.code + ' ' + i.name).includes(normalize(q)));
   const active = (warehouses ?? []).filter((w) => w.active);
   const total = rows.reduce((s, r) => s + r.value, 0);
   return <>
@@ -124,17 +128,11 @@ export function Stock({ config }) {
       <button className="button" onClick={() => downloadCsv('/api/stock.csv?' + params, 'ton-kho.csv')}>Xuất Excel (CSV)</button>
       <Link className="button primary" to="/kiem-kho/moi">Kiểm kho</Link>
     </PageHead>
-    <div className="toolbar">
-      <Search value={q} onChange={setQ} placeholder="Tìm theo mã, tên" />
-      <select value={wh} onChange={(e) => setWh(e.target.value)} aria-label="Kho"><option value="">Tất cả {config.labels.warehouse.toLowerCase()}</option>
-        {active.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}</select>
-      <select value={category} onChange={(e) => setCategory(e.target.value)} aria-label="Nhóm"><option value="">Tất cả nhóm</option>
-        {categories.map((c) => <option key={c}>{c}</option>)}</select>
-      <div className="segmented" role="group" aria-label="Trạng thái tồn">
-        {[['', 'Tất cả'], ['in', 'Còn hàng'], ['low', 'Sắp hết'], ['out', 'Hết hàng']].map(([v, l]) =>
-          <button key={v} aria-pressed={filter === v} onClick={() => setFilter(v)}>{l}</button>)}
-      </div>
-    </div>
+    <FilterBar q={q} onQ={setQ} placeholder="Tìm theo mã, tên" values={f} onChange={setF} fields={[
+      { key: 'warehouse', label: config.labels.warehouse, type: 'select', all: 'Tất cả ' + config.labels.warehouse.toLowerCase(), options: active.map((w) => [w.id, w.name]) },
+      { key: 'filter', label: 'Trạng thái tồn', type: 'segmented', options: [['in', 'Còn hàng'], ['low', 'Sắp hết'], ['out', 'Hết hàng']] },
+      { key: 'category', label: 'Nhóm', type: 'select', options: (categories ?? []).map((c) => [c, c]) },
+    ]} />
     {error && <p className="form-error">{error}</p>}
     <div className="table-wrap card flush"><table className="table">
       <thead><tr><th>Mã</th><th>Tên</th><th>ĐVT</th>{!wh && active.length > 1 && active.map((w) => <th key={w.id} className="num">{w.name}</th>)}

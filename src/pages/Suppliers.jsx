@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { api, useApi, fmtMoney, fmtDate, normalize, DOC_TYPES, STATUS, useLocation, navigate } from '../lib.js';
-import { PageHead, Modal, Field, Search, Badge, statusTone, Empty, MoneyInput, Link } from '../ui.jsx';
+import { PageHead, Modal, Field, Badge, statusTone, Empty, MoneyInput, Link, FilterBar, dateRange } from '../ui.jsx';
 
 function SupplierForm({ supplier, config, onClose, onSaved }) {
   const [form, setForm] = useState(supplier ?? { code: '', name: '', contact: '', phone: '', email: '', tax_code: '', address: '', note: '', opening_payable: 0, active: true });
@@ -85,17 +85,26 @@ export default function Suppliers({ config, toast }) {
   const openId = new URLSearchParams(loc.split('?')[1]).get('open');
   const { data, error, reload } = useApi('/api/suppliers');
   const [q, setQ] = useState('');
-  const [debt, setDebt] = useState(false);
+  const [f, setF] = useState({ debt: '', active: '', activity: null, area: '' });
   const [editing, setEditing] = useState(null);
   const [viewing, setViewing] = useState(openId);
   useEffect(() => setViewing(openId), [openId]);
-  const rows = (data ?? []).filter((s) => (!debt || s.payable > 0) && normalize(`${s.code} ${s.name} ${s.phone} ${s.tax_code}`).includes(normalize(q)));
+  const [from, to] = dateRange(f.activity);
+  const areas = [...new Set((data ?? []).map((s) => s.address.split(',').at(-1).trim()).filter(Boolean))].sort();
+  const rows = (data ?? []).filter((s) => (!f.debt || (f.debt === 'yes' ? s.payable > 0 : s.payable <= 0))
+    && (!f.active || String(s.active) === f.active) && (!f.area || s.address.split(',').at(-1).trim() === f.area)
+    && (!from || (s.last_activity && s.last_activity >= from)) && (!to || (s.last_activity && s.last_activity < to))
+    && normalize(`${s.code} ${s.name} ${s.phone} ${s.tax_code}`).includes(normalize(q)));
   return <>
     <PageHead title={config.labels.supplier} sub={`Tổng nợ cần trả ${fmtMoney(rows.reduce((t, s) => t + s.payable, 0))} ${config.currency.symbol}`}>
       <button className="button primary" onClick={() => setEditing('new')}>+ Thêm {config.labels.supplier.toLowerCase()}</button>
     </PageHead>
-    <div className="toolbar"><Search value={q} onChange={setQ} placeholder="Tìm theo mã, tên, SĐT, MST" />
-      <label className="check"><input type="checkbox" checked={debt} onChange={(e) => setDebt(e.target.checked)} /> Chỉ NCC còn nợ</label></div>
+    <FilterBar q={q} onQ={setQ} placeholder="Tìm theo mã, tên, SĐT, MST" values={f} onChange={setF} fields={[
+      { key: 'debt', label: 'Công nợ', type: 'segmented', options: [['yes', 'Còn nợ'], ['no', 'Hết nợ']] },
+      { key: 'activity', label: 'Giao dịch gần nhất', type: 'daterange' },
+      { key: 'active', label: 'Trạng thái', type: 'segmented', options: [['true', 'Đang giao dịch'], ['false', 'Ngừng']] },
+      { key: 'area', label: 'Khu vực', type: 'select', options: areas.map((a) => [a, a]) },
+    ]} />
     {error && <p className="form-error">{error}</p>}
     <div className="table-wrap card flush"><table className="table">
       <thead><tr><th>Mã</th><th>Tên</th><th>Điện thoại</th><th className="num">Tổng mua</th><th className="num">Nợ cần trả</th><th>Gần nhất</th></tr></thead>

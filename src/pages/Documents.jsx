@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { api, useApi, fmtMoney, fmtQty, fmtDate, fmtDateTime, DOC_TYPES, STATUS, navigate, useLocation, toLocalInput, qtyStep } from '../lib.js';
-import { PageHead, Modal, Field, Search, Badge, statusTone, Empty, MoneyInput, ItemPicker, Link } from '../ui.jsx';
+import { PageHead, Modal, Field, Badge, statusTone, Empty, MoneyInput, ItemPicker, Link, FilterBar, dateRange } from '../ui.jsx';
 
 const hasMoney = (type) => type === 'receipt' || type === 'supplier_return';
 
@@ -78,25 +78,30 @@ export function DocumentList({ type, config, toast }) {
   const t = DOC_TYPES[type];
   const loc = useLocation();
   const openId = new URLSearchParams(loc.split('?')[1]).get('open');
-  const [status, setStatus] = useState('');
   const [q, setQ] = useState('');
+  const [f, setF] = useState({ status: '', time: null, warehouse: '', supplier: '', reason: '' });
   const [open, setOpen] = useState(openId);
   useEffect(() => setOpen(openId), [openId]);
-  const params = new URLSearchParams({ type, ...(status && { status }), ...(q && { q }) });
+  const { data: warehouses } = useApi('/api/warehouses');
+  const { data: suppliers } = useApi(hasMoney(type) ? '/api/suppliers' : null);
+  const [from, to] = dateRange(f.time);
+  const params = new URLSearchParams({ type, ...Object.fromEntries(['status', 'warehouse', 'supplier', 'reason'].filter((k) => f[k]).map((k) => [k, f[k]])),
+    ...(from && { from }), ...(to && { to }), ...(q && { q }) });
+  const fields = [
+    { key: 'time', label: 'Thời gian', type: 'daterange' },
+    { key: 'status', label: 'Trạng thái', type: 'segmented', options: [['draft', 'Phiếu tạm'], ['completed', 'Hoàn thành'], ['cancelled', 'Đã hủy']] },
+    { key: 'warehouse', label: config.labels.warehouse, type: 'select', options: (warehouses ?? []).map((w) => [w.id, w.name]) },
+    ...(hasMoney(type) ? [{ key: 'supplier', label: config.labels.supplier, type: 'select', options: (suppliers ?? []).map((s) => [s.id, s.name]) }] : []),
+    ...(type === 'issue' ? [{ key: 'reason', label: 'Lý do xuất', type: 'select', options: config.issueReasons.map((r) => [r.id, r.label]) }] : []),
+  ];
   const { data, error, reload } = useApi('/api/documents?' + params);
   const reasons = Object.fromEntries(config.issueReasons.map((r) => [r.id, r.label]));
   const partyLabel = type === 'transfer' ? 'Từ → đến' : type === 'issue' ? 'Lý do' : type === 'count' ? config.labels.warehouse : config.labels.supplier;
   return <>
-    <PageHead title={t.short} sub={data ? `${data.length} phiếu` : ''}>
+    <PageHead title={t.short} sub={data ? `${data.length} phiếu · ${fmtMoney(data.filter((d) => d.status === 'completed').reduce((s, d) => s + d.total, 0))} ${config.currency.symbol} đã hoàn thành` : ''}>
       <Link className="button primary" to={t.path + '/moi'}>+ Tạo {t.label.toLowerCase()}</Link>
     </PageHead>
-    <div className="toolbar">
-      <Search value={q} onChange={setQ} placeholder="Tìm theo số phiếu, ghi chú, NCC" />
-      <div className="segmented" role="group" aria-label="Trạng thái">
-        {[['', 'Tất cả'], ['draft', 'Phiếu tạm'], ['completed', 'Hoàn thành'], ['cancelled', 'Đã hủy']].map(([v, l]) =>
-          <button key={v} aria-pressed={status === v} onClick={() => setStatus(v)}>{l}</button>)}
-      </div>
-    </div>
+    <FilterBar q={q} onQ={setQ} placeholder={'Tìm theo số phiếu, ghi chú' + (hasMoney(type) ? ', NCC' : '')} values={f} onChange={setF} fields={fields} />
     {error && <p className="form-error">{error}</p>}
     <div className="table-wrap card flush"><table className="table">
       <thead><tr><th>Số phiếu</th><th>Thời gian</th><th>{partyLabel}</th>{type !== 'transfer' && type !== 'count' && <th>{config.labels.warehouse}</th>}

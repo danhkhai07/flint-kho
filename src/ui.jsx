@@ -105,3 +105,87 @@ export function useToast() {
   useEffect(() => { if (!toast) return undefined; const t = setTimeout(() => setToast(null), 3200); return () => clearTimeout(t); }, [toast]);
   return [toast && <div className={'toast ' + (toast.tone ?? '')} role="status">{toast.text}</div>, (text, tone) => setToast({ text, tone })];
 }
+
+// ---------- filters ----------
+const pad = (n) => String(n).padStart(2, '0');
+const ymd = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+export const DATE_PRESETS = [
+  ['today', 'Hôm nay'], ['yesterday', 'Hôm qua'], ['7d', '7 ngày qua'], ['30d', '30 ngày qua'],
+  ['month', 'Tháng này'], ['lastmonth', 'Tháng trước'], ['custom', 'Tùy chọn'],
+];
+// Returns [fromIso, toIso) for a daterange value { preset, from, to } (from/to as yyyy-mm-dd).
+export function dateRange(v) {
+  if (!v?.preset) return [];
+  const t = new Date(); t.setHours(0, 0, 0, 0);
+  const day = (n) => new Date(t.getTime() + n * 864e5);
+  const map = {
+    today: [t, day(1)], yesterday: [day(-1), t], '7d': [day(-6), day(1)], '30d': [day(-29), day(1)],
+    month: [new Date(t.getFullYear(), t.getMonth(), 1), day(1)],
+    lastmonth: [new Date(t.getFullYear(), t.getMonth() - 1, 1), new Date(t.getFullYear(), t.getMonth(), 1)],
+    custom: [v.from ? new Date(v.from + 'T00:00') : null, v.to ? new Date(new Date(v.to + 'T00:00').getTime() + 864e5) : null],
+  };
+  return (map[v.preset] ?? []).map((d) => d?.toISOString());
+}
+const isSet = (f, v) => f.type === 'daterange' ? Boolean(v?.preset && (v.preset !== 'custom' || v.from || v.to)) : f.type === 'check' ? Boolean(v) : v !== undefined && v !== '';
+function display(f, v) {
+  if (f.type === 'check') return f.label;
+  if (f.type === 'daterange') {
+    if (v.preset !== 'custom') return DATE_PRESETS.find(([k]) => k === v.preset)?.[1];
+    const fmt = (s) => s ? s.split('-').reverse().slice(0, 2).join('/') : '…';
+    return `${fmt(v.from)} – ${fmt(v.to)}`;
+  }
+  return f.options.find(([k]) => k === v)?.[1] ?? v;
+}
+
+export function FilterBar({ q, onQ, placeholder = 'Tìm kiếm…', fields, values, onChange }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef(null);
+  useEffect(() => {
+    if (!open) return undefined;
+    const close = (e) => { if (!ref.current?.contains(e.target)) setOpen(false); };
+    const esc = (e) => e.key === 'Escape' && setOpen(false);
+    document.addEventListener('mousedown', close); window.addEventListener('keydown', esc);
+    return () => { document.removeEventListener('mousedown', close); window.removeEventListener('keydown', esc); };
+  }, [open]);
+  const set = (key, v) => onChange({ ...values, [key]: v });
+  const active = fields.filter((f) => isSet(f, values[f.key]));
+  const clearAll = () => onChange(Object.fromEntries(fields.map((f) => [f.key, f.type === 'daterange' ? null : f.type === 'check' ? false : ''])));
+  return <div className="filterbar" ref={ref}>
+    <div className="searchbox">
+      <input type="search" value={q} placeholder={placeholder} aria-label={placeholder} onChange={(e) => onQ(e.target.value)} />
+      <button type="button" className={'filter-btn' + (active.length ? ' on' : '')} aria-expanded={open} aria-haspopup="dialog" onClick={() => setOpen(!open)}>
+        <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 3h12l-4.6 5.4V13l-2.8 1V8.4z" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" /></svg>
+        Bộ lọc{active.length > 0 && <span className="count">{active.length}</span>}
+      </button>
+      {open && <div className="filter-panel" role="dialog" aria-label="Bộ lọc">
+        {fields.map((f) => <div key={f.key} className="filter-field">
+          {f.type !== 'check' && <span className="filter-label">{f.label}</span>}
+          {f.type === 'select' && <select value={values[f.key] ?? ''} onChange={(e) => set(f.key, e.target.value)}>
+            <option value="">{f.all ?? 'Tất cả'}</option>{f.options.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>}
+          {f.type === 'segmented' && <div className="pills">
+            {[['', f.all ?? 'Tất cả'], ...f.options].map(([k, l]) => <button type="button" key={k} aria-pressed={(values[f.key] ?? '') === k} onClick={() => set(f.key, k)}>{l}</button>)}</div>}
+          {f.type === 'check' && <label className="check"><input type="checkbox" checked={Boolean(values[f.key])} onChange={(e) => set(f.key, e.target.checked)} /> {f.label}</label>}
+          {f.type === 'daterange' && <>
+            <div className="pills">{DATE_PRESETS.map(([k, l]) => <button type="button" key={k} aria-pressed={values[f.key]?.preset === k}
+              onClick={() => set(f.key, values[f.key]?.preset === k ? null : { ...values[f.key], preset: k })}>{l}</button>)}</div>
+            {values[f.key]?.preset === 'custom' && <div className="date-pair">
+              <input type="date" aria-label="Từ ngày" value={values[f.key].from ?? ''} onChange={(e) => set(f.key, { ...values[f.key], from: e.target.value })} />
+              <span>–</span>
+              <input type="date" aria-label="Đến ngày" value={values[f.key].to ?? ''} onChange={(e) => set(f.key, { ...values[f.key], to: e.target.value })} />
+            </div>}
+          </>}
+        </div>)}
+        <div className="filter-foot">
+          <button type="button" className="button" disabled={!active.length} onClick={clearAll}>Xóa bộ lọc</button>
+          <button type="button" className="button primary" onClick={() => setOpen(false)}>Xong</button>
+        </div>
+      </div>}
+    </div>
+    {active.length > 0 && <div className="filter-chips">
+      {active.map((f) => <span key={f.key} className="filter-chip">{f.type === 'check' ? '' : f.label + ': '}<b>{display(f, values[f.key])}</b>
+        <button type="button" aria-label={'Bỏ lọc ' + f.label} onClick={() => set(f.key, f.type === 'daterange' ? null : f.type === 'check' ? false : '')}>✕</button></span>)}
+      {active.length > 1 && <button type="button" className="linkish" onClick={clearAll}>Xóa tất cả</button>}
+    </div>}
+  </div>;
+}
+export { ymd };

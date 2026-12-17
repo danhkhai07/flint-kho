@@ -326,6 +326,9 @@ function listDocuments(params) {
   if (['draft', 'completed', 'cancelled'].includes(params.get('status'))) { where.push('d.status=?'); args.push(params.get('status')); }
   if (params.get('warehouse')) { where.push('(d.warehouse_id=? OR d.to_warehouse_id=?)'); args.push(params.get('warehouse'), params.get('warehouse')); }
   if (params.get('supplier')) { where.push('d.supplier_id=?'); args.push(params.get('supplier')); }
+    if (params.get('reason')) { where.push('d.reason=?'); args.push(params.get('reason')); }
+    if (params.get('from')) { where.push('d.occurred_at>=?'); args.push(params.get('from')); }
+    if (params.get('to')) { where.push('d.occurred_at<?'); args.push(params.get('to')); }
   const q = params.get('q')?.trim();
   if (q) { where.push('(d.number LIKE ? OR d.note LIKE ? OR d.ref LIKE ? OR s.name LIKE ?)'); args.push(...Array(4).fill(`%${q}%`)); }
   return all(`SELECT d.id,d.type,d.number,d.status,d.reason,d.note,d.ref,d.occurred_at,d.total,d.paid,

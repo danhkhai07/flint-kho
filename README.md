@@ -70,3 +70,7 @@ kho.config.json    toàn bộ tùy biến theo khách
 seed/demo.json     dữ liệu mẫu
 src/               React: pages/Overview, Items (hàng + tồn), Documents (5 loại phiếu), Suppliers, Warehouses (+ cấu hình)
 ```
+
+## Giấy phép
+
+Bảo lưu mọi quyền. Chỉ được sử dụng khi có sự cho phép bằng văn bản của Flint Software, xem [LICENSE](LICENSE).

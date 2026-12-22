@@ -471,7 +471,7 @@ function seedDemo() {
     const amount = money(body.amount, 'Số tiền');
     if (!amount) throw bad('Nhập số tiền.');
     if (!one('SELECT 1 FROM suppliers WHERE id=?', m[1])) throw new HttpError(404, 'Không tìm thấy.');
-    run('INSERT INTO payments(id,supplier_id,amount,method,note,occurred_at) VALUES (?,?,?,?,?,?)', randomUUID(), m[1], amount,
+    run('INSERT INTO payments(id,supplier_id,amount,method,note,occurred_at) VALUES (?,?,?,?,?,?)', crypto.randomUUID(), m[1], amount,
       str(body, 'method', { max: 60 }), str(body, 'note', { max: 300 }), now());
     return ok(201, { ok: true });
   }

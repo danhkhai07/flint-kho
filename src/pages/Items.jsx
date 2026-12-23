@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { api, useApi, fmtMoney, fmtQty, fmtDateTime, normalize, DOC_TYPES, qtyStep, useLocation, downloadCsv } from '../lib.js';
-import { PageHead, Modal, Field, Badge, Empty, MoneyInput, Link, FilterBar } from '../ui.jsx';
+import { Icon } from '../icons.jsx';
+import { Open, PageHead, Modal, Field, Badge, Empty, MoneyInput, Link, FilterBar } from '../ui.jsx';
 
 export function ItemDetail({ id, config, onClose, onEdit }) {
   const { data, error } = useApi('/api/items/' + id);
@@ -21,15 +22,15 @@ export function ItemDetail({ id, config, onClose, onEdit }) {
       <div className="chips">{data.balances.map((b) => <span key={b.warehouse_id} className="chip">{b.name}: <b>{fmtQty(b.qty)}</b> {data.unit}</span>)}
         <span className="chip strong">Tổng: <b>{fmtQty(data.on_hand)}</b> {data.unit}</span></div>
       <h3>Thẻ kho</h3>
-      {data.ledger.length ? <div className="table-wrap"><table className="table compact">
+      {data.ledger.length ? <div className="table-wrap"><table className="table compact fold detail">
         <thead><tr><th>Thời gian</th><th>Chứng từ</th><th>Kho</th><th className="num">Phát sinh</th><th className="num">Tồn sau</th><th className="num">Giá vốn</th></tr></thead>
         <tbody>{data.ledger.map((l) => <tr key={l.id}>
-          <td>{fmtDateTime(l.occurred_at)}</td>
-          <td>{l.number ? <Link to={DOC_TYPES[l.type].path + '?open=' + l.document_id}>{l.number}</Link> : '—'}{' '}
+          <td className="at-low">{fmtDateTime(l.occurred_at)}</td>
+          <td className="at-main">{l.number ? <Link to={DOC_TYPES[l.type].path + '?open=' + l.document_id}>{l.number}</Link> : '—'}{' '}
             <span className="muted">{l.reversal ? 'Hủy phiếu' : l.type === 'issue' ? reasons[l.reason] : DOC_TYPES[l.type]?.short}</span></td>
-          <td>{l.warehouse_name}</td>
-          <td className={'num ' + (l.delta > 0 ? 'text-green' : 'text-danger')}>{l.delta > 0 ? '+' : ''}{fmtQty(l.delta)}</td>
-          <td className="num">{fmtQty(l.balance_after)}</td><td className="num muted">{fmtMoney(l.unit_cost)}</td>
+          <td className="at-sub">{l.warehouse_name}</td>
+          <td className={'num at-end ' + (l.delta > 0 ? 'text-green' : 'text-danger')}>{l.delta > 0 ? '+' : ''}{fmtQty(l.delta)}</td>
+          <td className="num at-side"><span className="phone muted">Còn </span>{fmtQty(l.balance_after)}</td><td className="num muted desk">{fmtMoney(l.unit_cost)}</td>
         </tr>)}</tbody></table></div> : <Empty>Chưa có phát sinh.</Empty>}
     </>}
   </Modal>;
@@ -83,7 +84,7 @@ export default function Items({ config, toast }) {
     && normalize(i.code + ' ' + i.name + ' ' + i.barcode).includes(normalize(q)));
   return <>
     <PageHead title={config.labels.item} sub={data ? (rows.length === data.length ? `${data.length} mã` : `${rows.length} / ${data.length} mã`) : ''}>
-      <button className="button primary" onClick={() => setEditing('new')}>+ Thêm {config.labels.itemShort}</button>
+      <button className="button primary" onClick={() => setEditing('new')}><Icon name="plus" size={16} />Thêm {config.labels.itemShort}</button>
     </PageHead>
     <FilterBar q={q} onQ={setQ} placeholder="Tìm theo mã, tên, mã vạch" values={f} onChange={setF} fields={[
       { key: 'category', label: 'Nhóm', type: 'select', options: (categories ?? []).map((c) => [c, c]) },
@@ -92,15 +93,15 @@ export default function Items({ config, toast }) {
       { key: 'unit', label: 'Đơn vị tính', type: 'select', options: units.map((u) => [u, u]) },
     ]} />
     {error && <p className="form-error">{error}</p>}
-    <div className="table-wrap card flush"><table className="table">
+    <div className="table-wrap card flush"><table className="table fold">
       <thead><tr><th>Mã</th><th>Tên</th><th>Nhóm</th><th>ĐVT</th><th className="num">Giá vốn</th><th className="num">Giá bán</th><th className="num">Tồn</th><th /></tr></thead>
       <tbody>{rows.map((i) => <tr key={i.id} className="clickable" onClick={() => setViewing(i.id)}>
-        <td><b>{i.code}</b></td><td>{i.name} {!i.active && <Badge>Ngừng</Badge>}</td><td>{i.category}</td><td>{i.unit}</td>
-        <td className="num">{fmtMoney(i.cost)}</td><td className="num">{fmtMoney(i.price)}</td>
-        <td className={'num ' + (i.on_hand <= 0 ? 'text-danger' : i.on_hand <= i.min_stock ? 'text-warn' : '')}>{fmtQty(i.on_hand)}</td>
-        <td className="num"><button className="button compact" onClick={(e) => { e.stopPropagation(); setEditing(i); }}>Sửa</button></td>
+        <td className="at-low"><Open>{i.code}</Open></td><td className="at-main">{i.name} {!i.active && <Badge>Ngừng</Badge>}</td><td className="desk">{i.category}</td><td className="desk">{i.unit}</td>
+        <td className="num desk">{fmtMoney(i.cost)}</td><td className="num at-end">{fmtMoney(i.price)}</td>
+        <td className={'num at-side ' + (i.on_hand <= 0 ? 'text-danger' : i.on_hand <= i.min_stock ? 'text-warn' : '')}><span className="phone muted">Tồn </span>{fmtQty(i.on_hand)}<span className="phone"> {i.unit}</span></td>
+        <td className="num desk"><button className="button compact" onClick={(e) => { e.stopPropagation(); setEditing(i); }}>Sửa</button></td>
       </tr>)}</tbody></table>
-      {data && !rows.length && <Empty>Không có {config.labels.itemShort} phù hợp.</Empty>}
+      {!data && !error && <Empty>Đang tải…</Empty>}{data && !rows.length && <Empty>Không có {config.labels.itemShort} phù hợp.</Empty>}
     </div>
     {viewing && <ItemDetail id={viewing} config={config} onClose={() => setViewing(null)} onEdit={(it) => { setViewing(null); setEditing(it); }} />}
     {editing && <ItemForm item={editing === 'new' ? null : editing} config={config} onClose={() => setEditing(null)}
@@ -134,18 +135,18 @@ export function Stock({ config }) {
       { key: 'category', label: 'Nhóm', type: 'select', options: (categories ?? []).map((c) => [c, c]) },
     ]} />
     {error && <p className="form-error">{error}</p>}
-    <div className="table-wrap card flush"><table className="table">
+    <div className="table-wrap card flush"><table className="table fold">
       <thead><tr><th>Mã</th><th>Tên</th><th>ĐVT</th>{!wh && active.length > 1 && active.map((w) => <th key={w.id} className="num">{w.name}</th>)}
         <th className="num">{wh ? 'Tồn' : 'Tổng tồn'}</th><th className="num">Định mức</th><th className="num">Giá vốn</th><th className="num">Giá trị tồn</th></tr></thead>
       <tbody>{rows.map((r) => <tr key={r.id} className="clickable" onClick={() => setViewing(r.id)}>
-        <td><b>{r.code}</b></td><td>{r.name}{r.qty <= 0 ? <Badge tone="red">Hết</Badge> : r.low && <Badge tone="amber">Sắp hết</Badge>}</td><td>{r.unit}</td>
-        {!wh && active.length > 1 && active.map((w) => <td key={w.id} className="num muted">{fmtQty(r.per_warehouse[w.id] ?? 0)}</td>)}
-        <td className="num"><b>{fmtQty(r.qty)}</b></td><td className="num muted">{fmtQty(r.min_stock)}</td>
-        <td className="num">{fmtMoney(r.cost)}</td><td className="num">{fmtMoney(r.value)}</td>
+        <td className="at-low"><Open>{r.code}</Open></td><td className="at-main">{r.name}{r.qty <= 0 ? <Badge tone="red">Hết</Badge> : r.low && <Badge tone="amber">Sắp hết</Badge>}</td><td className="desk">{r.unit}</td>
+        {!wh && active.length > 1 && active.map((w) => <td key={w.id} className="num muted desk">{fmtQty(r.per_warehouse[w.id] ?? 0)}</td>)}
+        <td className="num at-end"><b>{fmtQty(r.qty)}</b><span className="phone"> {r.unit}</span></td><td className="num muted desk">{fmtQty(r.min_stock)}</td>
+        <td className="num desk">{fmtMoney(r.cost)}</td><td className="num at-side">{fmtMoney(r.value)}</td>
       </tr>)}</tbody>
       {rows.length > 0 && <tfoot><tr><td colSpan={3 + (!wh && active.length > 1 ? active.length : 0)}>Tổng</td>
         <td className="num">{fmtQty(rows.reduce((s, r) => s + r.qty, 0))}</td><td /><td /><td className="num">{fmtMoney(total)}</td></tr></tfoot>}
-    </table>{data && !rows.length && <Empty>Không có mã nào phù hợp.</Empty>}</div>
+    </table>{!data && !error && <Empty>Đang tải…</Empty>}{data && !rows.length && <Empty>Không có mã nào phù hợp.</Empty>}</div>
     {viewing && <ItemDetail id={viewing} config={config} onClose={() => setViewing(null)} />}
   </>;
 }

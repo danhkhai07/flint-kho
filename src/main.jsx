@@ -1,5 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
+import { Icon } from './icons.jsx';
+import Safe from './Safe.jsx';
 import '@fontsource/be-vietnam-pro/400.css';
 import '@fontsource/be-vietnam-pro/600.css';
 import '@fontsource/be-vietnam-pro/700.css';
@@ -60,16 +62,16 @@ function App() {
   useEffect(() => { load(); }, []);
   useEffect(() => setMenu(false), [loc]);
   if (error) return <p className="empty">{error}</p>;
-  if (!config) return null;
+  if (!config) return <p className="empty">Đang mở…</p>;
   if (config.auth.enabled && !config.auth.signedIn) return <Login config={config} onDone={load} />;
   const active = (to) => to === '/' ? path === '/' : path === to || path.startsWith(to + '/');
   return <div className="app">
     <header className="topbar">
-      <button className="icon-btn menu-btn" aria-label="Mở menu" aria-expanded={menu} onClick={() => setMenu(!menu)}>☰</button>
+      <button className="icon-btn menu-btn" aria-label="Mở menu" aria-expanded={menu} onClick={() => setMenu(!menu)}><Icon name="menu" size={22} /></button>
       <Link to="/" className="brand"><img src={config.brand.logo} alt="" height="28" /><span>{config.brand.name}</span></Link>
       <div className="quick">
-        <Link className="button primary compact" to="/nhap-hang/moi">+ Nhập hàng</Link>
-        <Link className="button compact on-dark" to="/xuat-kho/moi">+ Xuất kho</Link>
+        <Link className="button primary compact" to="/nhap-hang/moi"><Icon name="plus" size={15} />Nhập hàng</Link>
+        <Link className="button compact on-dark" to="/xuat-kho/moi"><Icon name="plus" size={15} />Xuất kho</Link>
       </div>
     </header>
     <nav className={'sidebar' + (menu ? ' open' : '')} aria-label="Điều hướng">
@@ -84,4 +86,4 @@ function App() {
   </div>;
 }
 
-createRoot(document.getElementById('root')).render(<App />);
+createRoot(document.getElementById('root')).render(<Safe><App /></Safe>);

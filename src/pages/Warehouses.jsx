@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
-import { api, useApi, fmtMoney } from '../lib.js';
-import { PageHead, Modal, Field, Badge } from '../ui.jsx';
+import { api, useApi, fmtMoney, DOC_TYPES } from '../lib.js';
+import { Icon } from '../icons.jsx';
+import { Open, PageHead, Modal, Field, Badge } from '../ui.jsx';
 
 function WarehouseForm({ wh, config, onClose, onSaved }) {
   const [form, setForm] = useState(wh ?? { code: '', name: '', address: '', active: true });
@@ -27,14 +28,13 @@ export default function Warehouses({ config, toast }) {
   const [editing, setEditing] = useState(null);
   return <>
     <PageHead title={'Danh sách ' + config.labels.warehouse.toLowerCase()} sub="Mỗi kho có tồn riêng; chuyển hàng giữa các kho bằng phiếu chuyển kho.">
-      <button className="button primary" onClick={() => setEditing('new')}>+ Thêm {config.labels.warehouse.toLowerCase()}</button>
+      <button className="button primary" onClick={() => setEditing('new')}><Icon name="plus" size={16} />Thêm {config.labels.warehouse.toLowerCase()}</button>
     </PageHead>
-    <div className="cards">{data?.map((w) => <article key={w.id} className="card wh-card">
-      <div className="row"><h2>{w.name}</h2>{w.active ? <Badge tone="green">Đang dùng</Badge> : <Badge>Ngừng</Badge>}</div>
-      <p className="muted">{w.code}{w.address ? ' · ' + w.address : ''}</p>
-      <dl className="facts"><div><dt>Mã có tồn</dt><dd>{w.sku_count}</dd></div><div><dt>Giá trị tồn</dt><dd>{fmtMoney(w.stock_value)} {config.currency.symbol}</dd></div></dl>
-      <button className="button compact" onClick={() => setEditing(w)}>Sửa</button>
-    </article>)}</div>
+    <div className="table-wrap card flush"><table className="table fold">
+      <thead><tr><th>Mã</th><th>Tên</th><th>Địa chỉ</th><th className="num">Mã có tồn</th><th className="num">Giá trị tồn</th><th>Trạng thái</th></tr></thead>
+      <tbody>{data?.map((w) => <tr key={w.id} className="clickable" onClick={() => setEditing(w)}>
+        <td className="desk"><Open>{w.code}</Open></td><td className="at-main"><b>{w.name}</b></td><td className="at-low">{w.address}</td><td className="num desk">{w.sku_count}</td><td className="num at-end">{fmtMoney(w.stock_value)}</td>
+        <td className="at-side">{w.active ? <Badge tone="green">Đang dùng</Badge> : <Badge>Ngừng</Badge>}</td></tr>)}</tbody></table></div>
     {editing && <WarehouseForm wh={editing === 'new' ? null : editing} config={config} onClose={() => setEditing(null)}
       onSaved={() => { setEditing(null); reload(); toast('Đã lưu kho.'); }} />}
   </>;
@@ -64,7 +64,7 @@ export function Settings({ config, toast }) {
         <div className="wide"><dt>Đơn vị tính</dt><dd>{config.units.join(', ')}</dd></div>
         <div className="wide"><dt>Lý do xuất</dt><dd>{config.issueReasons.map((r) => r.label).join(', ')}</dd></div>
         <div className="wide"><dt>Trường riêng của hàng</dt><dd>{config.itemFields.map((f) => f.label).join(', ') || '—'}</dd></div>
-        <div className="wide"><dt>Tiền tố số phiếu</dt><dd>{Object.entries(config.numbering).map(([k, v]) => `${k}: ${v}`).join(' · ')}</dd></div>
+        <div className="wide"><dt>Tiền tố số phiếu</dt><dd>{Object.entries(config.numbering).map(([k, v]) => `${DOC_TYPES[k]?.label ?? { item: config.labels.item, supplier: config.labels.supplier, warehouse: config.labels.warehouse }[k] ?? k} ${v}`).join(' · ')}</dd></div>
         <div className="wide"><dt>Hình thức thanh toán</dt><dd>{config.paymentMethods.join(', ')}</dd></div>
       </dl></section>
     </div>

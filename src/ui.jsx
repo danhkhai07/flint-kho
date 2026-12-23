@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { Icon } from './icons.jsx';
 import { api, navigate, fmtQty, fmtMoney, normalize } from './lib.js';
 
 export function Link({ to, children, className, ...rest }) {
@@ -20,19 +21,28 @@ export function Modal({ title, onClose, children, wide, footer }) {
   useEffect(() => {
     const prev = document.activeElement;
     ref.current?.focus();
-    const onKey = (e) => e.key === 'Escape' && onClose();
+    const onKey = (e) => {
+      if (e.key === 'Escape') return onClose();
+      if (e.key !== 'Tab') return undefined; // the focus stays inside the window
+      const all = [...ref.current.querySelectorAll('a[href], button:not(:disabled), input:not(:disabled), select, textarea')]; const to = e.shiftKey ? all.at(-1) : all[0]; const edge = e.shiftKey ? all[0] : all.at(-1);
+      if (to && (document.activeElement === edge || document.activeElement === ref.current && e.shiftKey || !ref.current.contains(document.activeElement))) { e.preventDefault(); to.focus(); }
+      return undefined;
+    };
     window.addEventListener('keydown', onKey);
     document.body.classList.add('modal-open');
     return () => { window.removeEventListener('keydown', onKey); document.body.classList.remove('modal-open'); prev?.focus?.(); };
   }, []);
   return <div className="overlay" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
     <div className={'modal' + (wide ? ' wide' : '')} role="dialog" aria-modal="true" aria-label={title} tabIndex={-1} ref={ref}>
-      <div className="modal-head"><h2>{title}</h2><button className="icon-btn" aria-label="Đóng" onClick={onClose}>✕</button></div>
+      <div className="modal-head"><h2>{title}</h2><button className="icon-btn" aria-label="Đóng" onClick={onClose}><Icon name="close" /></button></div>
       <div className="modal-body">{children}</div>
       {footer && <div className="modal-foot">{footer}</div>}
     </div>
   </div>;
 }
+
+// The first cell of a table row that opens something, so that the keyboard can reach it too.
+export const Open = ({ children }) => <button type="button" className="row-open">{children}</button>;
 
 export function Badge({ tone = 'gray', children }) {
   return <span className={'badge ' + tone}>{children}</span>;
@@ -183,7 +193,7 @@ export function FilterBar({ q, onQ, placeholder = 'Tìm kiếm…', fields, valu
     </div>
     {active.length > 0 && <div className="filter-chips">
       {active.map((f) => <span key={f.key} className="filter-chip">{f.type === 'check' ? '' : f.label + ': '}<b>{display(f, values[f.key])}</b>
-        <button type="button" aria-label={'Bỏ lọc ' + f.label} onClick={() => set(f.key, f.type === 'daterange' ? null : f.type === 'check' ? false : '')}>✕</button></span>)}
+        <button type="button" aria-label={'Bỏ lọc ' + f.label} onClick={() => set(f.key, f.type === 'daterange' ? null : f.type === 'check' ? false : '')}><Icon name="close" size={14} /></button></span>)}
       {active.length > 1 && <button type="button" className="linkish" onClick={clearAll}>Xóa tất cả</button>}
     </div>}
   </div>;

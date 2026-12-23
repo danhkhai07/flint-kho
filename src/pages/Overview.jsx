@@ -13,17 +13,17 @@ function FlowChart({ flows }) {
   const max = Math.max(1, ...days.map((d) => Math.max(d.in, d.out)));
   const W = 600; const H = 180; const bw = W / days.length;
   return <figure className="chart">
-    <svg viewBox={`0 0 ${W} ${H + 18}`} role="img" aria-label="Giá trị nhập và xuất 30 ngày gần nhất">
+    <svg preserveAspectRatio="none" viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Giá trị nhập và xuất 30 ngày gần nhất">
       {[0.25, 0.5, 0.75, 1].map((t) => <line key={t} x1="0" x2={W} y1={H - t * H} y2={H - t * H} className="grid" />)}
       {days.map((d, i) => <g key={d.key}>
         <rect x={i * bw + 2} width={bw / 2 - 2} y={H - (d.in / max) * H} height={(d.in / max) * H} className="bar-in" rx="1.5">
           <title>{`${d.key}: nhập ${fmtMoney(d.in)}`}</title></rect>
         <rect x={i * bw + bw / 2} width={bw / 2 - 2} y={H - (d.out / max) * H} height={(d.out / max) * H} className="bar-out" rx="1.5">
           <title>{`${d.key}: xuất ${fmtMoney(d.out)}`}</title></rect>
-        {i % 5 === 4 && <text x={i * bw + bw / 2} y={H + 14} textAnchor="middle" className="axis">{d.label}</text>}
       </g>)}
     </svg>
-    <figcaption><span className="key in" />Nhập hàng <span className="key out" />Xuất kho <span className="muted">· cao nhất {fmtMoney(max)}</span></figcaption>
+    <div className="axis" aria-hidden="true">{days.filter((_, i) => i % 5 === 4).map((d) => <span key={d.key}>{d.key.slice(8)}/{d.key.slice(5, 7)}</span>)}</div>
+    <figcaption><span className="key in" />Nhập hàng <span className="key out" />Xuất kho <span className="muted">cao nhất {fmtMoney(max)}</span></figcaption>
   </figure>;
 }
 

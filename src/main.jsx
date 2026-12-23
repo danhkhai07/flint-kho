@@ -68,7 +68,7 @@ function App() {
   return <div className="app">
     <header className="topbar">
       <button className="icon-btn menu-btn" aria-label="Mở menu" aria-expanded={menu} onClick={() => setMenu(!menu)}><Icon name="menu" size={22} /></button>
-      <Link to="/" className="brand"><img src={config.brand.logo} alt="" height="28" /><span>{config.brand.name}</span></Link>
+      <Link to="/" className="brand" aria-label={config.brand.name}><img src={config.brand.logo} alt="" height="28" /><span>{config.brand.name}</span></Link>
       <div className="quick">
         <Link className="button primary compact" to="/nhap-hang/moi"><Icon name="plus" size={15} />Nhập hàng</Link>
         <Link className="button compact on-dark" to="/xuat-kho/moi"><Icon name="plus" size={15} />Xuất kho</Link>

@@ -18,7 +18,7 @@
     "sql.js": "1.17.0"
   },
   "devDependencies": {
-    "vite": "8.1.1"
+    "vite": "8.4.5"
   },
   "engines": {
     "node": ">=22.23.0"

@@ -9,6 +9,7 @@
     "build": "vite build",
     "build:static": "vite build --mode static --outDir dist-static",
     "start": "node server.mjs",
+    "test": "node --test",
     "password": "node scripts/password.mjs"
   },
   "dependencies": {

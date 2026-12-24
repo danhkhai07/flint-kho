@@ -18,6 +18,9 @@ const { one, run } = engine;
 
 // ---------- http ----------
 const cookieName = 'flint_kho';
+// People on plain http in a shop's own network must be able to sign in too: Secure only where the page came over https.
+const isHttps = (req) => Boolean(req.socket.encrypted) || String(req.headers['x-forwarded-proto'] ?? '').split(',')[0].trim() === 'https';
+const failures = { n: 0, until: 0 }; // one shared password, so wrong tries slow down everyone's next try
 const digest = (t) => createHash('sha256').update(t).digest('hex');
 function signedIn(req) {
   if (!authEnabled) return true;
@@ -45,17 +48,23 @@ async function api(req, res, path, params) {
   if (path === '/api/login' && method === 'POST') {
     const { password } = await readBody(req);
     if (!authEnabled) return reply(res, 200, { ok: true });
+    const wait = failures.until - Date.now();
+    if (wait > 0) throw new HttpError(429, `Sai nhiều lần, thử lại sau ${Math.ceil(wait / 1000)} giây.`);
     const ok = typeof password === 'string' && password.length < 512 && timingSafeEqual(scryptSync(password, salt, 32), Buffer.from(verifier, 'hex'));
-    if (!ok) throw new HttpError(401, 'Mật khẩu không đúng.');
+    if (!ok) {
+      failures.n += 1; if (failures.n >= 5) failures.until = Date.now() + Math.min(60, 2 ** (failures.n - 5)) * 1000;
+      throw new HttpError(401, 'Mật khẩu không đúng.');
+    }
+    failures.n = 0; failures.until = 0; run('DELETE FROM sessions WHERE expires<?', Date.now());
     const token = randomBytes(32).toString('hex');
     run('INSERT INTO sessions VALUES (?,?)', digest(token), Date.now() + 7 * 864e5);
-    res.setHeader('Set-Cookie', `${cookieName}=${token}; Path=/; Max-Age=604800; HttpOnly; Secure; SameSite=Lax`);
+    res.setHeader('Set-Cookie', `${cookieName}=${token}; Path=/; Max-Age=604800; HttpOnly; SameSite=Lax${isHttps(req) ? '; Secure' : ''}`);
     return reply(res, 200, { ok: true });
   }
   if (!signedIn(req)) throw new HttpError(401, 'Đăng nhập để tiếp tục.');
   if (method !== 'GET') {
     const origin = req.headers.origin;
-    if (origin && new URL(origin).host !== req.headers.host) throw new HttpError(403, 'Yêu cầu không hợp lệ.');
+    if (origin && (origin === 'null' || new URL(origin).host !== req.headers.host)) throw new HttpError(403, 'Yêu cầu không hợp lệ.');
   }
   const body = ['POST', 'PUT'].includes(method) ? await readBody(req) : null;
   const out = engine.handle(method, path, params, body);

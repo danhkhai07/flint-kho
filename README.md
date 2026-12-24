@@ -10,6 +10,7 @@ Demo: https://kho.danhkhai.io.vn
 npm install
 npm run build
 npm start            # http://127.0.0.1:5240, tạo kho.sqlite và nạp dữ liệu mẫu nếu demo.enabled
+npm test             # kiểm thử nghiệp vụ kho, đăng nhập
 npm run dev          # (song song với npm start) giao diện Vite có hot reload
 ```
 
@@ -49,13 +50,14 @@ Yêu cầu Node ≥ 22.23 (dùng `node:sqlite` sẵn có, server không có depe
 
 | Chứng từ | Tác động tồn | Ghi chú |
 | --- | --- | --- |
-| Phiếu nhập (PN) | + kho nhập | Cập nhật giá vốn bình quân gia quyền, chiết khấu, tiền trả NCC, phần còn lại ghi nợ |
+| Phiếu nhập (PN) | + kho nhập | Cập nhật giá vốn bình quân gia quyền (chiết khấu của phiếu làm giảm giá vốn từng mặt hàng), tiền trả NCC, phần còn lại ghi nợ |
 | Phiếu xuất (PX) | − kho xuất | Lý do theo cấu hình (bán, nội bộ, sản xuất, hủy…), giá trị theo giá vốn |
 | Chuyển kho (CK) | − kho đi, + kho đến | |
 | Kiểm kho (KK) | ± chênh lệch | Tồn sổ sách chốt lúc hoàn thành phiếu, ghi giá trị lệch |
 | Trả hàng nhập (TH) | − kho | Giảm công nợ NCC |
 
-- Mọi phiếu có trạng thái **Phiếu tạm → Hoàn thành → Đã hủy**. Phiếu tạm sửa/xóa được; hủy phiếu đã hoàn thành sẽ ghi bút toán đảo vào thẻ kho.
+- Mọi phiếu có trạng thái **Phiếu tạm → Hoàn thành → Đã hủy**. Phiếu tạm sửa/xóa được; hủy phiếu đã hoàn thành sẽ ghi bút toán đảo vào thẻ kho và đưa giá vốn về như chưa có phiếu đó.
+- Kho hoặc mặt hàng còn tồn thì chưa ngừng sử dụng được. Khoản trả NCC ghi nhầm hủy được ở trang nhà cung cấp.
 - Không cho tồn âm (trừ khi bật trong config); mỗi thao tác chạy trong một transaction SQLite.
 - **Thẻ kho** theo từng mã hàng, **công nợ NCC** = nợ đầu kỳ + nhập − trả hàng − thanh toán.
 - Xuất tồn kho ra CSV (mở được bằng Excel), in phiếu có chữ ký.
@@ -63,7 +65,7 @@ Yêu cầu Node ≥ 22.23 (dùng `node:sqlite` sẵn có, server không có depe
 ## Cấu trúc
 
 ```
-engine.js          toàn bộ nghiệp vụ + schema SQLite, dùng chung cho Node và bản tĩnh
+engine.js          toàn bộ nghiệp vụ + schema SQLite, dùng chung cho Node và bản tĩnh; giống hệt kho/engine.js của Flint Bán hàng, sửa thì sửa cả hai
 server.mjs         HTTP server Node: đăng nhập, API, phục vụ giao diện
 src/localApi.js    chạy engine trong trình duyệt (bản tĩnh)
 kho.config.json    toàn bộ tùy biến theo khách

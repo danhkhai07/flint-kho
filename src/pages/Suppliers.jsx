@@ -40,6 +40,11 @@ function SupplierDetail({ id, config, onClose, onEdit, onChanged, toast }) {
     try { await api(`/api/suppliers/${id}/payments`, 'POST', pay); setPay({ ...pay, amount: 0, note: '' }); reload(); onChanged(); toast('Đã ghi nhận thanh toán.'); }
     catch (x) { setErr(x.message); }
   }
+  async function cancelPayment(p) {
+    if (!window.confirm(`Hủy khoản trả ${fmtMoney(p.amount)}? Nợ cần trả sẽ tăng lại.`)) return;
+    setErr('');
+    try { await api(`/api/suppliers/${id}/payments/${p.id}/cancel`, 'POST', {}); reload(); onChanged(); toast('Đã hủy khoản trả.'); } catch (x) { setErr(x.message); }
+  }
   return <Modal wide title={s ? `${s.code} · ${s.name}` : 'Đang tải…'} onClose={onClose}
     footer={s && <><button className="button" onClick={() => onEdit(s)}>Sửa thông tin</button>
       <button className="button" onClick={() => navigate('/tra-hang-nhap/moi?supplier=' + s.id)}>Trả hàng</button>
@@ -74,7 +79,7 @@ function SupplierDetail({ id, config, onClose, onEdit, onChanged, toast }) {
         </form>
         {err && <p className="form-error">{err}</p>}
         {s.payments.length ? <table className="table compact fold detail"><thead><tr><th>Thời gian</th><th>Hình thức</th><th>Nội dung</th><th className="num">Số tiền</th></tr></thead>
-          <tbody>{s.payments.map((p) => <tr key={p.id}><td className="at-low">{fmtDate(p.occurred_at)}</td><td className="at-main">{p.method}</td><td className="at-sub">{p.note}</td><td className="num at-end">{fmtMoney(p.amount)}</td></tr>)}</tbody></table>
+          <tbody>{s.payments.map((p) => <tr key={p.id}><td className="at-low">{fmtDate(p.occurred_at)}</td><td className="at-main">{p.method}</td><td className="at-sub">{p.note}{!p.document_id && <> <button type="button" className="linkish" onClick={() => cancelPayment(p)}>Hủy</button></>}</td><td className="num at-end">{fmtMoney(p.amount)}</td></tr>)}</tbody></table>
           : <Empty>Chưa có thanh toán.</Empty>}
       </>}
     </>}

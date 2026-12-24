@@ -32,7 +32,7 @@ function wrap(raw) {
   return { exec: (sql) => raw.exec(sql), prepare };
 }
 
-let ready;
+let ready; let last = Promise.resolve();
 function boot() {
   ready ??= (async () => {
     const SQL = await initSqlJs({ locateFile: () => wasmUrl });
@@ -52,7 +52,7 @@ export async function localCall(url, method = 'GET', data) {
   const { engine, persist } = await boot();
   try {
     const out = engine.handle(method, pathname, searchParams, data ?? {});
-    if (method !== 'GET') await persist();
+    if (method !== 'GET') await (last = last.then(persist)); // one save at a time, the newest copy last
     return out;
   } catch (error) {
     if (error instanceof HttpError) return { status: error.status, body: { error: error.message } };

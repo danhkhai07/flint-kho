@@ -1,10 +1,13 @@
-// Flint Kho engine: business logic shared by the Node server (server.mjs) and the static/browser build.
+// Flint Kho engine: business logic shared by the Node server and the static/browser build. The same file lives in
+// flint-kho (engine.js) and flint-ban-hang (kho/engine.js, where sales.js posts stock documents inside its own transaction): change both.
 // `db` must offer exec(sql) and prepare(sql).get/all/run(...args) (node:sqlite, or the sql.js shim in src/localDb.js).
 export class HttpError extends Error {
   constructor(status, message) { super(message); this.status = status; }
 }
-const csvCell = (v) => /[",\n]/.test(String(v ?? '')) ? `"${String(v).replaceAll('"', '""')}"` : String(v ?? '');
+// a leading = + - @ in typed text would run as a formula when the file is opened in Excel
+export const csvCell = (v) => { const s = typeof v === 'string' && /^[=+\-@\t]/.test(v) ? "'" + v : String(v ?? ''); return /[",\r\n]/.test(s) ? `"${s.replaceAll('"', '""')}"` : s; };
 const ok = (status, body) => ({ status, body });
+const normalize = (v) => (v ?? '').toLowerCase().normalize('NFD').replace(/\p{M}/gu, '').replaceAll('đ', 'd');
 
 export function createEngine({ db, config, seed, demoEnabled }) {
   const qtyScale = 10 ** (config.quantityDecimals ?? 0);
@@ -53,18 +56,28 @@ export function createEngine({ db, config, seed, demoEnabled }) {
     id TEXT PRIMARY KEY, supplier_id TEXT NOT NULL REFERENCES suppliers(id) ON DELETE CASCADE,
     document_id TEXT REFERENCES documents(id), amount INTEGER NOT NULL, method TEXT NOT NULL DEFAULT '',
     note TEXT NOT NULL DEFAULT '', occurred_at TEXT NOT NULL, cancelled INTEGER NOT NULL DEFAULT 0);
+  CREATE INDEX IF NOT EXISTS document_lines_document ON document_lines(document_id);
+  CREATE INDEX IF NOT EXISTS ledger_document ON ledger(document_id);
+  CREATE TABLE IF NOT EXISTS counters (key TEXT PRIMARY KEY, value INTEGER NOT NULL);
   CREATE TABLE IF NOT EXISTS sessions (digest TEXT PRIMARY KEY, expires INTEGER NOT NULL);
 `);
+
+  // columns added after the first release: the average cost around a receipt, so that cancelling it can put the old one back
+  for (const column of ['cost_before', 'cost_after']) if (!db.prepare('PRAGMA table_info(document_lines)').all().some((c) => c.name === column)) db.exec(`ALTER TABLE document_lines ADD COLUMN ${column} INTEGER`);
 
 const DOC_TYPES = ['receipt', 'issue', 'transfer', 'count', 'supplier_return'];
 const now = () => new Date().toISOString();
 
 const bad = (message) => new HttpError(400, message);
 
+const hooks = { commit: null }; // runs inside the outermost transaction, right before it is committed
+let depth = 0; // nested calls join the outer transaction, so a whole request is all or nothing
 function tx(fn) {
-  db.exec('BEGIN IMMEDIATE');
-  try { const out = fn(); db.exec('COMMIT'); return out; }
+  if (depth) return fn();
+  db.exec('BEGIN IMMEDIATE'); depth = 1;
+  try { const out = fn(); hooks.commit?.(); db.exec('COMMIT'); return out; }
   catch (error) { db.exec('ROLLBACK'); throw error; }
+  finally { depth = 0; }
 }
 
 const clean = (args) => args.map((a) => a === undefined ? null : typeof a === 'boolean' ? Number(a) : a);
@@ -86,14 +99,19 @@ function money(value, label) {
   return Math.round(n);
 }
 function qty(value, label, { allowZero = false } = {}) {
-  const n = roundQty(Number(value));
+  const n = String(value ?? '').trim() === '' ? NaN : roundQty(Number(value)); // blank is not zero: a count left empty must not empty the shelf
   if (!Number.isFinite(n) || n < 0 || (!allowZero && n === 0) || n > 1e9) throw bad(`${label}: số lượng không hợp lệ.`);
   return n;
 }
 function nextCode(table, prefix, column = 'code') {
-  const rows = all(`SELECT ${column} AS c FROM ${table} WHERE ${column} LIKE ?`, prefix + '%');
-  const max = rows.reduce((m, r) => Math.max(m, Number(/^\D*(\d+)$/.exec(r.c)?.[1] ?? 0)), 0);
-  return prefix + String(max + 1).padStart(table === 'documents' ? 6 : 4, '0');
+  return prefix + String(nextSerial(table, column, prefix)).padStart(table === 'documents' ? 6 : 4, '0');
+}
+// The highest number in use plus one, or one above the last number ever given out: a deleted draft's number is not reused.
+function nextSerial(table, column, prefix) {
+  const top = one(`SELECT max(CAST(substr(${column},?) AS INTEGER)) AS n FROM ${table} WHERE substr(${column},1,?)=? COLLATE NOCASE AND substr(${column},?) GLOB '[0-9]*' AND substr(${column},?) NOT GLOB '*[^0-9]*'`, prefix.length + 1, prefix.length, prefix, prefix.length + 1, prefix.length + 1)?.n ?? 0;
+  const n = Math.max(top, one('SELECT value FROM counters WHERE key=?', `${table}:${prefix}`)?.value ?? 0) + 1;
+  run('INSERT INTO counters VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value', `${table}:${prefix}`, n);
+  return n;
 }
 const prefixFor = (key) => config.numbering?.[key] ?? key.slice(0, 2).toUpperCase();
 
@@ -108,6 +126,7 @@ function saveWarehouse(data, id) {
   const code = str(data, 'code', { max: 30 }) || (id ? one('SELECT code FROM warehouses WHERE id=?', id)?.code : nextCode('warehouses', prefixFor('warehouse')));
   const address = str(data, 'address', { max: 300 });
   const active = data.active === false ? 0 : 1;
+  if (one('SELECT 1 FROM warehouses WHERE code=? AND id<>?', code, id ?? '')) throw bad(`Mã ${code} đã tồn tại.`);
   if (id) {
     if (!active && one('SELECT 1 FROM balances WHERE warehouse_id=? AND qty<>0', id)) throw bad('Kho còn tồn, chuyển hết hàng trước khi ngừng sử dụng.');
     if (!run('UPDATE warehouses SET code=?,name=?,address=?,active=? WHERE id=?', code, name, address, active, id).changes) throw new HttpError(404, 'Không tìm thấy kho.');
@@ -137,6 +156,7 @@ function saveItem(data, id) {
   const name = str(data, 'name', { required: true, label: 'tên ' + config.labels.itemShort });
   const unit = str(data, 'unit', { max: 30, required: true, label: 'đơn vị tính' });
   const code = str(data, 'code', { max: 40 }) || (id ? one('SELECT code FROM items WHERE id=?', id)?.code : nextCode('items', prefixFor('item')));
+  if (id && data.active === false && one('SELECT 1 FROM items i JOIN balances b ON b.item_id=i.id WHERE i.id=? AND i.active=1 AND b.qty<>0', id)) throw bad(`${code} còn tồn kho, xuất hết trước khi ngừng sử dụng.`);
   const fields = {};
   for (const f of config.itemFields ?? []) fields[f.id] = typeof data.fields?.[f.id] === 'string' ? data.fields[f.id].trim().slice(0, 200) : '';
   const values = [code, name, unit, categoryId(str(data, 'category', { max: 80 })), str(data, 'barcode', { max: 60 }),
@@ -208,6 +228,13 @@ function receiveCost(itemId, addQty, unitCost) {
   run('UPDATE items SET cost=? WHERE id=?', cost, itemId);
 }
 
+// The opposite: goods that came in at unitCost leave again as if they had never arrived. With nothing left the cost stays.
+function unreceiveCost(itemId, qty, unitCost, fallback = null) {
+  const { cost } = one('SELECT cost FROM items WHERE id=?', itemId); const left = roundQty(one('SELECT coalesce(sum(qty),0) AS q FROM balances WHERE item_id=?', itemId).q - qty);
+  const back = left > 0 ? Math.round(((left + qty) * cost - qty * unitCost) / left) : -1;
+  run('UPDATE items SET cost=? WHERE id=?', back >= 0 ? back : fallback ?? cost, itemId);
+}
+
 function getDocument(id) {
   const doc = one(`SELECT d.*, w.name AS warehouse_name, w2.name AS to_warehouse_name, s.name AS supplier_name, s.code AS supplier_code
     FROM documents d JOIN warehouses w ON w.id=d.warehouse_id LEFT JOIN warehouses w2 ON w2.id=d.to_warehouse_id
@@ -215,7 +242,7 @@ function getDocument(id) {
   if (!doc) throw new HttpError(404, 'Không tìm thấy phiếu.');
   doc.lines = all(`SELECT l.*, i.code, i.name, i.unit, i.cost AS current_cost,
       coalesce((SELECT qty FROM balances b WHERE b.item_id=l.item_id AND b.warehouse_id=?),0) AS stock
-    FROM document_lines l JOIN items i ON i.id=l.item_id WHERE l.document_id=? ORDER BY l.id`, doc.warehouse_id, id);
+    FROM document_lines l JOIN items i ON i.id=l.item_id WHERE l.document_id=? ORDER BY l.id`, doc.warehouse_id, id).map(({ cost_before, cost_after, ...line }) => line);
   return doc;
 }
 
@@ -244,7 +271,7 @@ function writeDocument(data, id) {
   if (data.lines.length > 500) throw bad('Tối đa 500 dòng mỗi phiếu.');
   const seen = new Set();
   const lines = data.lines.map((line, index) => {
-    const item = one('SELECT id, code, cost FROM items WHERE id=?', line.item_id);
+    const item = one('SELECT id, code, cost FROM items WHERE id=?', line?.item_id);
     if (!item) throw bad(`Dòng ${index + 1}: hàng không tồn tại.`);
     if (seen.has(item.id)) throw bad(`${item.code} bị lặp, gộp thành một dòng.`);
     seen.add(item.id);
@@ -274,11 +301,14 @@ function writeDocument(data, id) {
 function completeDocument(id) {
   const doc = getDocument(id);
   if (doc.status !== 'draft') throw bad('Phiếu đã được xử lý.');
-  const at = doc.occurred_at;
+  const closed = one('SELECT name FROM warehouses WHERE id IN (?,?) AND active=0', doc.warehouse_id, doc.to_warehouse_id);
+  if (closed) throw bad(`${closed.name} đã ngừng sử dụng, sửa phiếu để chọn kho khác.`);
+  const at = doc.occurred_at; const paidShare = doc.subtotal > 0 ? doc.total / doc.subtotal : 1; // a discount on the whole receipt lowers the cost of every line
   for (const line of doc.lines) {
     if (doc.type === 'receipt') {
-      receiveCost(line.item_id, line.qty, line.unit_cost);
-      move(line.item_id, doc.warehouse_id, line.qty, id, line.unit_cost, at);
+      receiveCost(line.item_id, line.qty, line.unit_cost * paidShare);
+      run('UPDATE document_lines SET cost_before=?, cost_after=(SELECT cost FROM items WHERE id=?) WHERE id=?', line.current_cost, line.item_id, line.id);
+      move(line.item_id, doc.warehouse_id, line.qty, id, Math.round(line.unit_cost * paidShare), at);
     } else if (doc.type === 'issue' || doc.type === 'supplier_return') {
       move(line.item_id, doc.warehouse_id, -line.qty, id, line.current_cost, at);
     } else if (doc.type === 'transfer') {
@@ -313,6 +343,11 @@ function cancelDocument(id) {
   if (doc.status === 'completed') {
     const at = now();
     for (const entry of all('SELECT * FROM ledger WHERE document_id=? AND reversal=0 ORDER BY id DESC', id)) {
+      if (doc.type === 'receipt') { // nothing came in since: take the old cost back, otherwise take this receipt out of the average
+        const line = one('SELECT cost_before, cost_after FROM document_lines WHERE document_id=? AND item_id=?', id, entry.item_id); const { cost } = one('SELECT cost FROM items WHERE id=?', entry.item_id);
+        const later = one("SELECT 1 FROM ledger l LEFT JOIN documents d ON d.id=l.document_id WHERE l.item_id=? AND l.id>? AND l.delta>0 AND coalesce(d.type,'')<>'transfer'", entry.item_id, entry.id);
+        if (line.cost_before !== null && cost === line.cost_after && !later) run('UPDATE items SET cost=? WHERE id=?', line.cost_before, entry.item_id); else unreceiveCost(entry.item_id, entry.delta, entry.unit_cost, line.cost_before);
+      } else if (entry.delta < 0 && doc.type !== 'transfer') receiveCost(entry.item_id, -entry.delta, entry.unit_cost);
       move(entry.item_id, entry.warehouse_id, -entry.delta, id, entry.unit_cost, at, 1);
     }
     run('UPDATE payments SET cancelled=1 WHERE document_id=?', id);
@@ -320,6 +355,7 @@ function cancelDocument(id) {
   run("UPDATE documents SET status='cancelled', cancelled_at=? WHERE id=?", now(), id);
 }
 
+const matches = (q, ...texts) => { const want = normalize(q); return texts.some((t) => normalize(t).includes(want)); };
 function listDocuments(params) {
   const where = []; const args = [];
   if (DOC_TYPES.includes(params.get('type'))) { where.push('d.type=?'); args.push(params.get('type')); }
@@ -330,7 +366,10 @@ function listDocuments(params) {
     if (params.get('from')) { where.push('d.occurred_at>=?'); args.push(params.get('from')); }
     if (params.get('to')) { where.push('d.occurred_at<?'); args.push(params.get('to')); }
   const q = params.get('q')?.trim();
-  if (q) { where.push('(d.number LIKE ? OR d.note LIKE ? OR d.ref LIKE ? OR s.name LIKE ?)'); args.push(...Array(4).fill(`%${q}%`)); }
+  if (q) { // SQLite ignores capitals for plain letters only, so names with accents are compared here
+    const ids = all('SELECT d.id, d.number, d.note, d.ref, s.name, s.code FROM documents d LEFT JOIN suppliers s ON s.id=d.supplier_id').filter((d) => matches(q, d.number, d.note, d.ref, d.name, d.code)).map((d) => d.id);
+    where.push('d.id IN (SELECT value FROM json_each(?))'); args.push(JSON.stringify(ids));
+  }
   return all(`SELECT d.id,d.type,d.number,d.status,d.reason,d.note,d.ref,d.occurred_at,d.total,d.paid,
       w.name AS warehouse_name, w2.name AS to_warehouse_name, s.name AS supplier_name,
       (SELECT count(*) FROM document_lines l WHERE l.document_id=d.id) AS line_count,
@@ -347,13 +386,13 @@ function stock(params) {
   if (wh) args.push(wh);
   const where = ['i.active=1'];
   const q = params.get('q')?.trim();
-  if (q) { where.push('(i.code LIKE ? OR i.name LIKE ? OR i.barcode LIKE ?)'); args.push(`%${q}%`, `%${q}%`, `%${q}%`); }
   if (params.get('category')) { where.push('c.name=?'); args.push(params.get('category')); }
-  let rows = all(`SELECT i.id,i.code,i.name,i.unit,i.cost,i.price,i.min_stock,c.name AS category, ${qtyExpr} AS qty
+  let rows = all(`SELECT i.id,i.code,i.name,i.unit,i.cost,i.price,i.min_stock,i.barcode,c.name AS category, ${qtyExpr} AS qty
     FROM items i LEFT JOIN categories c ON c.id=i.category_id WHERE ${where.join(' AND ')} ORDER BY i.code`, ...args);
-  const byWh = all('SELECT item_id, warehouse_id, qty FROM balances');
-  rows = rows.map((r) => ({ ...r, value: Math.round(r.qty * r.cost), low: r.qty <= r.min_stock,
-    per_warehouse: Object.fromEntries(byWh.filter((b) => b.item_id === r.id).map((b) => [b.warehouse_id, b.qty])) }));
+  const byWh = new Map(); for (const b of all('SELECT item_id, warehouse_id, qty FROM balances')) { if (!byWh.has(b.item_id)) byWh.set(b.item_id, {}); byWh.get(b.item_id)[b.warehouse_id] = b.qty; }
+  if (q) rows = rows.filter((r) => matches(q, r.code, r.name, r.barcode));
+  rows = rows.map(({ barcode, ...r }) => ({ ...r, value: Math.round(r.qty * r.cost), low: r.qty <= r.min_stock,
+    per_warehouse: byWh.get(r.id) ?? {} }));
   const filter = params.get('filter');
   if (filter === 'low') rows = rows.filter((r) => r.low && r.qty > 0);
   if (filter === 'out') rows = rows.filter((r) => r.qty <= 0);
@@ -364,11 +403,12 @@ function stock(params) {
 function overview() {
   const totals = one(`SELECT coalesce(sum(b.qty*i.cost),0) AS value, coalesce(sum(b.qty),0) AS qty FROM balances b JOIN items i ON i.id=b.item_id`);
   const itemRows = stock(new URLSearchParams());
-  const since = new Date(Date.now() - 30 * 864e5).toISOString();
-  const flows = all(`SELECT substr(l.occurred_at,1,10) AS day,
+  const offset = config.utcOffsetMinutes ?? 420; // days start at midnight in the shop, not in UTC
+  const since = new Date(Math.floor((Date.now() + offset * 6e4) / 864e5) * 864e5 - 29 * 864e5 - offset * 6e4).toISOString();
+  const flows = all(`SELECT date(l.occurred_at, ?) AS day,
       sum(CASE WHEN delta>0 AND d.type='receipt' THEN delta*l.unit_cost ELSE 0 END) AS in_value,
       sum(CASE WHEN delta<0 AND d.type IN ('issue','supplier_return') THEN -delta*l.unit_cost ELSE 0 END) AS out_value
-    FROM ledger l JOIN documents d ON d.id=l.document_id WHERE l.reversal=0 AND d.status='completed' AND l.occurred_at>=? GROUP BY day ORDER BY day`, since);
+    FROM ledger l JOIN documents d ON d.id=l.document_id WHERE l.reversal=0 AND d.status='completed' AND l.occurred_at>=? GROUP BY day ORDER BY day`, `${offset} minutes`, since);
   const top = all(`SELECT i.code,i.name,i.unit, sum(-l.delta) AS qty FROM ledger l JOIN documents d ON d.id=l.document_id JOIN items i ON i.id=l.item_id
     WHERE d.type='issue' AND d.status='completed' AND l.reversal=0 AND l.occurred_at>=? GROUP BY i.id ORDER BY qty DESC LIMIT 5`, since);
   return {
@@ -385,7 +425,7 @@ function overview() {
 // ---------- demo seed ----------
 function seedDemo() {
     tx(() => {
-    for (const t of ['payments', 'ledger', 'document_lines', 'documents', 'balances', 'items', 'categories', 'suppliers', 'warehouses']) run(`DELETE FROM ${t}`);
+    run('DELETE FROM counters'); for (const t of ['payments', 'ledger', 'document_lines', 'documents', 'balances', 'items', 'categories', 'suppliers', 'warehouses']) run(`DELETE FROM ${t}`);
     const wh = {}; const items = {}; const sup = {};
     for (const w of seed.warehouses) wh[w.code] = saveWarehouse(w);
     for (const c of seed.categories) categoryId(c);
@@ -405,7 +445,8 @@ function seedDemo() {
     }
   });
 }
-  if (demoEnabled && seed && !one('SELECT 1 FROM warehouses LIMIT 1')) seedDemo();
+  let seeded = false;
+  if (demoEnabled && seed && !one('SELECT 1 FROM warehouses LIMIT 1')) { seedDemo(); seeded = true; }
 
   // Routes everything except config/login/auth, which belong to the host.
   function handle(method, path, params, body) {
@@ -427,8 +468,8 @@ function seedDemo() {
   if (path === '/api/items') {
     if (method === 'GET') {
       const q = params.get('q')?.trim();
-      const rows = q ? all(`${itemSelect} WHERE i.code LIKE ? OR i.name LIKE ? OR i.barcode LIKE ? ORDER BY i.code LIMIT 50`, `%${q}%`, `%${q}%`, `%${q}%`)
-        : all(`${itemSelect} ORDER BY i.code`);
+      let rows = all(`${itemSelect} ORDER BY i.code`);
+      if (q) rows = rows.filter((i) => matches(q, i.code, i.name, i.barcode)).slice(0, 50);
       return ok(200, rows.map(parseItem));
     }
     if (method === 'POST') return ok(201, { id: tx(() => saveItem(body)) });
@@ -471,9 +512,18 @@ function seedDemo() {
     const amount = money(body.amount, 'Số tiền');
     if (!amount) throw bad('Nhập số tiền.');
     if (!one('SELECT 1 FROM suppliers WHERE id=?', m[1])) throw new HttpError(404, 'Không tìm thấy.');
-    run('INSERT INTO payments(id,supplier_id,amount,method,note,occurred_at) VALUES (?,?,?,?,?,?)', crypto.randomUUID(), m[1], amount,
-      str(body, 'method', { max: 60 }), str(body, 'note', { max: 300 }), now());
+    tx(() => run('INSERT INTO payments(id,supplier_id,amount,method,note,occurred_at) VALUES (?,?,?,?,?,?)', crypto.randomUUID(), m[1], amount,
+      str(body, 'method', { max: 60 }), str(body, 'note', { max: 300 }), now()));
     return ok(201, { ok: true });
+  }
+
+  if ((m = /^\/api\/suppliers\/([\w-]+)\/payments\/([\w-]+)\/cancel$/.exec(path)) && method === 'POST') {
+    const payment = one('SELECT * FROM payments WHERE id=? AND supplier_id=?', m[2], m[1]);
+    if (!payment) throw new HttpError(404, 'Không tìm thấy.');
+    if (payment.cancelled) throw bad('Khoản trả này đã hủy.');
+    if (payment.document_id) throw bad('Khoản này trả cùng phiếu nhập, hãy hủy phiếu nhập.');
+    tx(() => run('UPDATE payments SET cancelled=1 WHERE id=?', payment.id));
+    return ok(200, { ok: true });
   }
 
   if (path === '/api/documents') {
@@ -490,7 +540,7 @@ function seedDemo() {
     if (!action && method === 'DELETE') {
       const doc = one('SELECT status FROM documents WHERE id=?', id);
       if (doc?.status !== 'draft') throw bad('Chỉ xóa được phiếu tạm, phiếu đã hoàn thành thì hủy.');
-      run('DELETE FROM documents WHERE id=?', id);
+      tx(() => run('DELETE FROM documents WHERE id=?', id));
       return ok(200, { ok: true });
     }
     if (action === 'complete' && method === 'POST') { tx(() => completeDocument(id)); return ok(200, getDocument(id)); }
@@ -498,5 +548,5 @@ function seedDemo() {
   }
   throw new HttpError(404, 'Không tìm thấy.');
   }
-  return { handle, one, run, seedDemo };
+  return { handle, hooks, one, all, run, tx, inTx: () => depth > 0, nextSerial, saveItem, saveWarehouse, seedDemo, seeded, writeDocument, completeDocument, cancelDocument, listWarehouses, stock, move, receiveCost, unreceiveCost };
 }

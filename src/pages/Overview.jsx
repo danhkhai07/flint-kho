@@ -2,13 +2,13 @@ import React from 'react';
 import { useApi, fmtMoney, fmtQty, fmtDate, DOC_TYPES, STATUS, navigate } from '../lib.js';
 import { PageHead, Stat, Badge, statusTone, Link, Empty } from '../ui.jsx';
 
-function FlowChart({ flows }) {
+function FlowChart({ flows, offset = 420 }) {
   const days = [];
   for (let i = 29; i >= 0; i--) {
-    const d = new Date(Date.now() - i * 864e5);
+    const d = new Date(Date.now() + offset * 6e4 - i * 864e5); // the shop's calendar day, as the server counts it
     const key = d.toISOString().slice(0, 10);
     const row = flows.find((f) => f.day === key);
-    days.push({ key, label: d.getDate(), in: row?.in_value ?? 0, out: row?.out_value ?? 0 });
+    days.push({ key, label: d.getUTCDate(), in: row?.in_value ?? 0, out: row?.out_value ?? 0 });
   }
   const max = Math.max(1, ...days.map((d) => Math.max(d.in, d.out)));
   const W = 600; const H = 180; const bw = W / days.length;
@@ -42,7 +42,7 @@ export default function Overview({ config }) {
       <Stat label="Phiếu tạm chờ xử lý" value={data.drafts} tone={data.drafts ? 'warn' : ''} />
     </div>
     <div className="grid-2">
-      <section className="card"><h2>Nhập và xuất 30 ngày</h2><FlowChart flows={data.flows} /></section>
+      <section className="card"><h2>Nhập và xuất 30 ngày</h2><FlowChart flows={data.flows} offset={config.utcOffsetMinutes} /></section>
       <section className="card"><h2>Cần nhập thêm</h2>
         {data.low.length ? <table className="table compact"><thead><tr><th>Hàng</th><th className="num">Tồn</th><th className="num">Định mức</th></tr></thead>
           <tbody>{data.low.map((r) => <tr key={r.id}><td><b>{r.code}</b> {r.name}</td>

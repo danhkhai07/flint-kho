@@ -17,6 +17,17 @@ func Round(v float64) int64 {
 	return int64(low)
 }
 
+// Worth rounds the value of a line, such as a quantity times a price. It refuses figures that no shop has: beyond them
+// the sums would run over.
+func Worth(value float64, label string) (int64, error) {
+	if !(math.Abs(value) <= maxMoney) {
+		return 0, Invalid("%s: thành tiền quá lớn, kiểm tra lại số lượng và đơn giá.", label)
+	}
+	return Round(value), nil
+}
+
+const maxMoney = 1e13
+
 // Precision is how many decimals a quantity keeps: 0 for goods that are counted, 2 or 3 for goods that are weighed.
 type Precision int
 
@@ -71,7 +82,7 @@ func (n Num) Money(label string) (int64, error) {
 	if !n.filled {
 		return 0, nil
 	}
-	if !(n.value >= 0 && n.value <= 1e13) { // also refuses NaN
+	if !(n.value >= 0 && n.value <= maxMoney) { // also refuses NaN
 		return 0, Invalid("%s không hợp lệ.", label)
 	}
 	return Round(n.value), nil

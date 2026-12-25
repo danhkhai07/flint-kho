@@ -3,7 +3,9 @@
 package signin
 
 import (
-	"os"
+	"context"
+	"crypto/subtle"
+	"log/slog"
 	"path"
 	"strings"
 	"sync"
@@ -24,6 +26,8 @@ type Accounts struct {
 	Sessions session.Store
 	Backups  *backup.Service // only for the owner; may be nil
 	Host     *Host           // when the web app around this one signs people in
+
+	Opened func() // called once the owner's account is made; may be nil
 
 	mu    sync.Mutex
 	code  string
@@ -142,13 +146,15 @@ func (g *Accounts) open(v *web.Visit, in access.SetupInput) (*config.Person, err
 	if g.tries > maxTries {
 		return nil, kernel.Refuse(kernel.KindTooMany, "Sai mã quá nhiều lần, khởi động lại máy chủ để lấy mã mới.")
 	}
-	if strings.ToLower(strings.TrimSpace(in.Code)) != g.code {
+	if subtle.ConstantTimeCompare([]byte(strings.ToLower(strings.TrimSpace(in.Code))), []byte(g.code)) != 1 {
 		g.tries++
-		return nil, kernel.Refuse(kernel.KindForbidden, "Mã thiết lập không đúng. Mã được in ở cửa sổ chạy máy chủ.")
+		return nil, kernel.Refuse(kernel.KindForbidden, "Mã thiết lập không đúng. Mã được in khi cài đặt và trong nhật ký của máy chủ.")
 	}
 	p, err := g.Setup(v.R.Context(), in)
 	if err == nil {
-		g.code = ""
+		if g.code = ""; g.Opened != nil {
+			g.Opened()
+		}
 	}
 	return p, err
 }
@@ -162,6 +168,11 @@ func (g *Accounts) backups(v *web.Visit, person *config.Person) (router.Response
 		if err != nil {
 			return fail(err)
 		}
+		go func() { // to another machine, which may take long
+			if err := g.Backups.Deliver(context.WithoutCancel(v.R.Context()), name); err != nil {
+				slog.Error("backup", "error", err)
+			}
+		}()
 		if err := g.Log(v.R.Context(), person, access.Entry{Action: "Sao lưu dữ liệu", Event: "backup", Target: name}); err != nil {
 			return fail(err)
 		}
@@ -172,14 +183,10 @@ func (g *Accounts) backups(v *web.Visit, person *config.Person) (router.Response
 		if file == "" {
 			return fail(kernel.NotFound(""))
 		}
-		raw, err := os.ReadFile(file)
-		if err != nil {
-			return fail(err)
-		}
 		if err := g.Log(v.R.Context(), person, access.Entry{Action: "Tải bản sao lưu", Event: "backup", Target: path.Base(file)}); err != nil {
 			return fail(err)
 		}
-		return router.Response{Status: 200, Body: string(raw), Type: "application/octet-stream", Filename: path.Base(file)}, true, nil
+		return router.Response{Status: 200, File: file, Type: "application/octet-stream", Filename: path.Base(file)}, true, nil
 	default:
 		return fail(kernel.NotFound(""))
 	}

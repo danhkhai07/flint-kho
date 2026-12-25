@@ -1,10 +1,35 @@
-import { useState } from 'react';
+import { useState, type FormEvent } from 'react';
 import type { PageProps } from '../../shared/ui';
 import { DOC_TYPES } from '../../domains/inventory/labels';
+import { saveSettings } from '../../domains/access/api';
+import { logoFile } from '../../domains/access/logo';
 import { api, message } from '../../shared/api';
-import { PageHead } from '../../shared/ui';
+import { asset } from '../../shared/site';
+import { Field, PageHead } from '../../shared/ui';
+import { Backups } from './Accounts';
 
-export default function Settings({ config, toast }: PageProps) {
+/** What the owner changes without touching a file. */
+function Shop({ config, toast, reloadConfig }: PageProps & { reloadConfig: () => Promise<void> }) {
+  const start = () => ({ name: config.brand.name, accent: config.brand.accent, logo: config.brand.logo, units: config.units.join(', '), methods: config.paymentMethods.join(', '), negative: config.allowNegativeStock });
+  const [form, setForm] = useState(start); const [busy, setBusy] = useState(false); const [error, setError] = useState('');
+  const set = (more: Partial<typeof form>) => setForm((f) => ({ ...f, ...more }));
+  const words = (text: string) => text.split(',').map((x) => x.trim()).filter(Boolean);
+  async function save(e: FormEvent) {
+    e.preventDefault(); setBusy(true); setError('');
+    try { await saveSettings({ brand: { ...config.brand, name: form.name, accent: form.accent, logo: form.logo }, units: words(form.units), paymentMethods: words(form.methods), allowNegativeStock: form.negative }); await reloadConfig(); toast('Đã lưu cấu hình.'); } catch (x) { setError(message(x)); } finally { setBusy(false); }
+  }
+  return <section className="card"><h2>Nhận diện và danh mục</h2><form className="form-grid" onSubmit={save}>
+    <Field label="Tên hiện trên phần mềm"><input value={form.name} required maxLength={60} onChange={(e) => set({ name: e.target.value })} /></Field>
+    <Field label="Màu chính"><input type="color" value={form.accent} onChange={(e) => set({ accent: e.target.value })} /></Field>
+    <div className="wide logo-field">{form.logo && <img src={asset(form.logo)} alt="Logo" />}<label className="button">{form.logo ? 'Đổi logo' : 'Chọn logo'}<input type="file" className="sr-only" accept="image/png,image/jpeg,image/webp,image/svg+xml" onChange={async (e) => { const file = e.target.files?.[0]; if (!file) return; try { set({ logo: await logoFile(file) }); } catch { toast('Không đọc được ảnh này.', 'error'); } }} /></label></div>
+    <Field label="Đơn vị tính" hint="Cách nhau bằng dấu phẩy" wide><input value={form.units} required onChange={(e) => set({ units: e.target.value })} /></Field>
+    <Field label="Hình thức thanh toán" hint="Cách nhau bằng dấu phẩy" wide><input value={form.methods} required onChange={(e) => set({ methods: e.target.value })} /></Field>
+    <label className="check wide"><input type="checkbox" checked={form.negative} onChange={(e) => set({ negative: e.target.checked })} /> Cho xuất khi tồn kho không đủ</label>
+    {error && <p className="form-error wide" role="alert">{error}</p>}
+    <div className="page-actions wide"><button className="button primary" disabled={busy}>Lưu</button></div></form></section>;
+}
+
+export default function Settings({ config, toast, reloadConfig }: PageProps & { reloadConfig: () => Promise<void> }) {
   const [busy, setBusy] = useState(false);
   async function reset() {
     if (!window.confirm('Xóa toàn bộ dữ liệu hiện tại và nạp lại dữ liệu mẫu?')) return;
@@ -12,6 +37,10 @@ export default function Settings({ config, toast }: PageProps) {
     try { await api('/api/demo/reset', 'POST'); toast('Đã nạp lại dữ liệu mẫu.'); } catch (e) { toast(message(e), 'error'); } finally { setBusy(false); }
   }
   const numbered = [...Object.entries(DOC_TYPES).map(([k, t]) => [k, t.label] as const), ['item', config.labels.item], ['supplier', config.labels.supplier], ['warehouse', config.labels.warehouse]] as const;
+  if (config.user) return <>
+    <PageHead title="Cấu hình" />
+    <div className="grid-2 tops"><Shop config={config} toast={toast} reloadConfig={reloadConfig} />{config.backups && config.user.role === 'owner' && <Backups toast={toast} />}</div>
+  </>;
   return <>
     <PageHead title="Cấu hình module" sub="Mọi tham số dưới đây nằm trong một file config.json, đổi là nhân bản cho khách khác." />
     <div className="grid-2">

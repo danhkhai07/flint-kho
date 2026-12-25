@@ -1,4 +1,4 @@
-import { useEffect, useSyncExternalStore, type AnchorHTMLAttributes } from 'react';
+import { useLayoutEffect, useSyncExternalStore, type AnchorHTMLAttributes } from 'react';
 import { BASE } from './site';
 
 const listeners = new Set<() => void>();
@@ -19,7 +19,7 @@ function listen(update: () => void) {
 export const useLocation = () => useSyncExternalStore(listen, here);
 export const useParam = (name: string) => new URLSearchParams(useLocation().split('?')[1]).get(name);
 /** Shows another address when it is drawn. */
-export function Redirect({ to }: { to: string }) { useEffect(() => { replaceUrl(to); navigateSoft(); }, []); return null; }
+export function Redirect({ to }: { to: string }) { useLayoutEffect(() => { replaceUrl(to); navigateSoft(); }, []); return null; }
 
 export function Link({ to, children, ...rest }: { to: string } & AnchorHTMLAttributes<HTMLAnchorElement>) {
   return <a href={BASE + to} {...rest} onClick={(e) => {

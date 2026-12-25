@@ -1,0 +1,20 @@
+# docker compose -f docker/compose.yaml up -d --build
+# Mã thiết lập lần đầu:  docker compose -f docker/compose.yaml exec app /app/flint code
+name: flint-@MODULE@
+services:
+  app:
+    build: { context: .., dockerfile: docker/Dockerfile }
+    image: flint-@MODULE@:@VERSION@
+    restart: unless-stopped
+    environment:
+      SHOP: "${SHOP:-@TITLE@}"
+      FLINT_COOKIE: flint_@COOKIE@
+      FLINT_TRUST_PROXY: "1" # cổng chỉ mở trên chính máy này, HTTPS do Caddy hoặc Nginx phía trước lo
+    ports: ["127.0.0.1:${PORT:-5240}:5240"]
+    volumes: ["data:/data"]
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL] # no-new-privileges is left out: with it nothing starts in the Docker that Ubuntu installs as a snap
+    mem_limit: 512m
+volumes:
+  data:

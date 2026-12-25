@@ -19,6 +19,28 @@ type Garage struct {
 	OpenFrom          float64       `json:"openFrom"`
 	OpenTo            float64       `json:"openTo"`
 	DeliverTerms      string        `json:"deliverTerms"`
+	Booking           Booking       `json:"booking"`
+}
+
+// Booking is what customers may do through the public link.
+type Booking struct {
+	On     bool    `json:"on"`
+	Days   float64 `json:"days"`   // how far ahead
+	Notice float64 `json:"notice"` // hours between booking and coming, at least
+	AtOnce float64 `json:"atOnce"` // vehicles at the same time; 0 is one for each bay
+	Closed []int   `json:"closed"` // days of the week without work, Sunday is 0
+	Note   string  `json:"note"`   // shown to the customer
+}
+
+// Room is how many vehicles the garage works on at the same time.
+func (g *Garage) Room() int {
+	if g.Booking.AtOnce > 0 {
+		return int(g.Booking.AtOnce)
+	}
+	if len(g.Bays) > 0 {
+		return len(g.Bays)
+	}
+	return 3
 }
 
 // VehicleType is a kind of vehicle, with how soon it should come back for service.

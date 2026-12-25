@@ -5,6 +5,7 @@ import { FilterBar } from '../../shared/filters';
 import { fmtDateTime, fmtMoney, fmtQty, normalize, qtyStep } from '../../shared/format';
 import { Icon } from '../../shared/icons';
 import { Link, useParam } from '../../shared/router';
+import { can } from '../../shared/session';
 import type { App, ItemDetail as ItemDetailView, ItemView } from '../../shared/types.gen';
 import { Badge, Empty, Field, Modal, MoneyInput, Open, PageHead } from '../../shared/ui';
 import { categories as categoriesQuery, item as itemQuery, items as itemsQuery, saveItem, stock, stockCsv, warehouses as warehousesQuery } from './api';
@@ -95,7 +96,7 @@ export default function Items({ config, toast }: PageProps) {
     && normalize(i.code + ' ' + i.name + ' ' + i.barcode).includes(normalize(q)));
   return <>
     <PageHead title={config.labels.item} sub={data ? (rows.length === data.length ? `${data.length} mã` : `${rows.length} / ${data.length} mã`) : ''}>
-      <button className="button primary" onClick={() => setEditing('new')}><Icon name="plus" size={16} />Thêm {config.labels.itemShort}</button>
+      {can('prices') && <button className="button primary" onClick={() => setEditing('new')}><Icon name="plus" size={16} />Thêm {config.labels.itemShort}</button>}
     </PageHead>
     <FilterBar q={q} onQ={setQ} placeholder="Tìm theo mã, tên, mã vạch" values={f} onChange={setF} fields={[
       { key: 'category', label: 'Nhóm', type: 'select', options: (categories ?? []).map((c) => [c, c]) },
@@ -110,11 +111,11 @@ export default function Items({ config, toast }: PageProps) {
         <td className="at-low"><Open>{i.code}</Open></td><td className="at-main">{i.name} {!i.active && <Badge>Ngừng</Badge>}</td><td className="desk">{i.category}</td><td className="desk">{i.unit}</td>
         <td className="num desk">{fmtMoney(i.cost)}</td><td className="num at-end">{fmtMoney(i.price)}</td>
         <td className={'num at-side ' + (i.on_hand <= 0 ? 'text-danger' : i.on_hand <= i.min_stock ? 'text-warn' : '')}><span className="phone muted">Tồn </span>{fmtQty(i.on_hand)}<span className="phone"> {i.unit}</span></td>
-        <td className="num desk"><button className="button compact" onClick={(e) => { e.stopPropagation(); setEditing(i); }}>Sửa</button></td>
+        <td className="num desk">{can('prices') && <button className="button compact" onClick={(e) => { e.stopPropagation(); setEditing(i); }}>Sửa</button>}</td>
       </tr>)}</tbody></table>
       {!data && !error && <Empty>Đang tải…</Empty>}{data && !rows.length && <Empty>Không có {config.labels.itemShort} phù hợp.</Empty>}
     </div>
-    {viewing && <ItemDetail id={viewing} config={config} onClose={() => setViewing(null)} onEdit={(it) => { setViewing(null); setEditing(it); }} />}
+    {viewing && <ItemDetail id={viewing} config={config} onClose={() => setViewing(null)} onEdit={can('prices') ? (it) => { setViewing(null); setEditing(it); } : undefined} />}
     {editing && <ItemForm item={editing === 'new' ? null : editing} config={config} onClose={() => setEditing(null)}
       onSaved={() => { setEditing(null); reload(); toast('Đã lưu ' + config.labels.itemShort + '.'); }} />}
   </>;

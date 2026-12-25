@@ -3,6 +3,7 @@ package web
 import (
 	"net"
 	"net/http"
+	"net/url"
 	"strings"
 
 	"flintsoftware.vn/flint-kho/internal/platform/config"
@@ -24,13 +25,12 @@ type Visit struct {
 	W          http.ResponseWriter
 	R          *http.Request
 	base       string
+	cookie     string
 	trustProxy bool
 }
 
-const cookieName = "flint_session"
-
 func (v *Visit) Token() string {
-	c, err := v.R.Cookie(cookieName)
+	c, err := v.R.Cookie(v.cookie)
 	if err != nil {
 		return ""
 	}
@@ -45,8 +45,25 @@ func (v *Visit) Keep(token string) {
 	}
 	// People on plain http in a shop's own network must be able to sign in too: Secure only where the page came over https.
 	proto, _, _ := strings.Cut(v.R.Header.Get("X-Forwarded-Proto"), ",")
-	http.SetCookie(v.W, &http.Cookie{Name: cookieName, Value: token, Path: v.base + "/", MaxAge: age, HttpOnly: true,
+	http.SetCookie(v.W, &http.Cookie{Name: v.cookie, Value: token, Path: v.base + "/", MaxAge: age, HttpOnly: true,
 		SameSite: http.SameSiteLaxMode, Secure: v.R.TLS != nil || strings.TrimSpace(proto) == "https"})
+}
+
+// SameSite tells writes of the app's own pages from those sent by another site. Programs that are not browsers send neither of the two headers.
+func (v *Visit) SameSite() bool {
+	if from := v.R.Header.Get("Sec-Fetch-Site"); from == "cross-site" || from == "same-site" {
+		return false
+	}
+	origin := v.R.Header.Get("Origin")
+	if origin == "" {
+		return true
+	}
+	host := v.R.Host
+	if named, _, _ := strings.Cut(v.R.Header.Get("X-Forwarded-Host"), ","); v.trustProxy && named != "" {
+		host = strings.TrimSpace(named)
+	}
+	u, err := url.Parse(origin)
+	return err == nil && u.Host != "" && u.Host == host
 }
 
 // address is the visitor's. A proxy adds it at the end; whatever stands before it was sent by the visitor and may be a lie.

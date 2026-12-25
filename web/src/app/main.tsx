@@ -14,9 +14,11 @@ const PRODUCTS: Record<string, () => Promise<{ default: Shell }>> = {
 
 const root = createRoot(document.getElementById('root')!);
 const waiting = <p className="empty">Đang mở…</p>;
+const installable = () => { if (import.meta.env.PROD && 'serviceWorker' in navigator) navigator.serviceWorker.register(BASE + '/sw.js').catch(() => undefined); };
 async function open() {
   try {
     const first = await read(appConfig);
+    installable();
     const load = PRODUCTS[first.modules[0] ?? ''];
     if (!load) throw Error('Cấu hình chưa chọn sản phẩm nào có giao diện.');
     const Shell = lazy(load);
@@ -26,4 +28,3 @@ async function open() {
   }
 }
 void open();
-if (import.meta.env.PROD && 'serviceWorker' in navigator) navigator.serviceWorker.register(BASE + '/sw.js').catch(() => undefined);

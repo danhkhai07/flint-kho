@@ -11,6 +11,7 @@ export type Status = 'draft' | 'completed' | 'cancelled';
 
 export interface App {
   modules: string[];
+  accounts: boolean;
   brand: Brand;
   labels: Labels;
   currency: Currency;
@@ -68,6 +69,7 @@ export interface App {
   openFrom: number;
   openTo: number;
   deliverTerms: string;
+  booking: Booking;
   demo: DemoFlags;
   roles: Option[];
   auth: Auth;
@@ -455,6 +457,15 @@ export interface Make {
   type: string;
   name: string;
   models: string[];
+}
+
+export interface Booking {
+  on: boolean;
+  days: number;
+  notice: number;
+  atOnce: number;
+  closed: number[];
+  note: string;
 }
 
 export interface DemoFlags {

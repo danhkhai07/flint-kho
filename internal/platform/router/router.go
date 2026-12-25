@@ -44,8 +44,9 @@ type Response struct {
 	Body     any    // sent as JSON, unless Type is set and Body is a string
 	Type     string // content type of a file
 	Filename string
-	Lasting  bool // the address changes with the content, so browsers may keep it
-	Undo     bool // a trial run: answer, then take every change back
+	File     string // a large file on the disk, sent in place of Body
+	Lasting  bool   // the address changes with the content, so browsers may keep it
+	Undo     bool   // a trial run: answer, then take every change back
 }
 
 type Handler func(ctx context.Context, r *Request) (Response, error)

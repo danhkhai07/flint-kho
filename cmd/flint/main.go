@@ -22,7 +22,6 @@ import (
 	"flintsoftware.vn/flint-kho/internal/platform/backup"
 	"flintsoftware.vn/flint-kho/internal/platform/config"
 	"flintsoftware.vn/flint-kho/internal/platform/database"
-	"flintsoftware.vn/flint-kho/internal/platform/password"
 	"flintsoftware.vn/flint-kho/internal/platform/session"
 	"flintsoftware.vn/flint-kho/internal/platform/web"
 	"flintsoftware.vn/flint-kho/internal/suite"
@@ -30,12 +29,24 @@ import (
 )
 
 const usage = `flint                         mở máy chủ
-flint password <mật khẩu>     Kho: tạo giá trị cho FLINT_PASSWORD_VERIFIER
-flint password <tên>          sản phẩm có tài khoản: đặt lại mật khẩu của một người
-flint backup                  sao lưu ngay
-flint restore <file>          khôi phục từ một bản sao lưu, máy chủ phải đang dừng
-flint new <thư mục> --name "Tên cửa hàng" [--color "#0f766e"] [--menu top]
-                              thư mục cấu hình cho khách mới, dựa trên cấu hình đang dùng`
+flint password <mật khẩu>     Kho không có tài khoản: tạo giá trị cho FLINT_PASSWORD_VERIFIER
+flint password <tên>          sản phẩm có tài khoản: đặt lại mật khẩu của một người, bỏ trống tên để xem danh sách
+flint code                    mã thiết lập để tạo tài khoản chủ lần đầu
+flint backup                  sao lưu ngay, máy chủ vẫn chạy
+flint backups                 các bản sao lưu đang có
+flint verify <file>           kiểm tra một bản sao lưu
+flint restore [--config] <file>
+                              khôi phục từ một bản sao lưu, máy chủ phải đang dừng; --config lấy cả cấu hình và logo
+flint sample <file>           nạp dữ liệu mẫu vào một cửa hàng còn trống, máy chủ phải đang dừng
+flint check                   kiểm tra file cấu hình
+flint health [số giây]        máy chủ có chạy tốt không, chờ tối đa bấy nhiêu giây
+flint version                 phiên bản
+flint new <thư mục> --name "Tên cửa hàng" [--color "#0f766e"] [--menu top] [--keep]
+                              thư mục cấu hình cho khách mới, dựa trên cấu hình đang dùng; --keep chép nguyên
+                              cấu hình đó, cả logo và biểu tượng`
+
+var commands = map[string]func(context.Context, []string) error{"serve": serve, "password": setPassword, "code": showCode, "backup": makeBackup, "backups": listBackups,
+	"verify": verify, "restore": restore, "sample": loadSample, "check": check, "health": health, "version": version, "new": newClient}
 
 func main() {
 	args := os.Args[1:]
@@ -44,7 +55,7 @@ func main() {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	run, ok := map[string]func(context.Context, []string) error{"serve": serve, "password": setPassword, "backup": makeBackup, "restore": restore, "new": newClient}[args[0]]
+	run, ok := commands[args[0]]
 	if !ok {
 		fmt.Fprintln(os.Stderr, usage)
 		os.Exit(2)
@@ -56,9 +67,8 @@ func main() {
 }
 
 func databasePath() string { return cmp.Or(os.Getenv("FLINT_DB"), "flint.sqlite") }
-func address() string {
-	return net.JoinHostPort(cmp.Or(os.Getenv("HOST"), "127.0.0.1"), cmp.Or(os.Getenv("PORT"), "5240"))
-}
+func port() string         { return cmp.Or(os.Getenv("PORT"), "5240") }
+func address() string      { return net.JoinHostPort(cmp.Or(os.Getenv("HOST"), "127.0.0.1"), port()) }
 
 // client is the configuration of one client as it lies on the disk.
 type client struct {
@@ -88,46 +98,70 @@ func readClient() (*client, error) {
 	return c, nil
 }
 
+// product is the module that gives the program its pages.
+func (c *client) product() string {
+	if len(c.cfg.Modules) == 0 {
+		return "kho"
+	}
+	return c.cfg.Modules[0]
+}
+
 // open brings the program up without the web server.
-func (c *client) open(ctx context.Context) (*suite.Suite, *backup.Service, error) {
+func (c *client) open(ctx context.Context) (*suite.Suite, error) {
 	db, err := database.Open(databasePath())
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	s, err := suite.New(ctx, db, c.cfg, c.file, c.seed)
 	if err != nil {
 		db.Close()
-		return nil, nil, err
+		return nil, err
 	}
-	copies := &backup.Service{DB: db, Dir: cmp.Or(os.Getenv("FLINT_BACKUPS"), filepath.Join(filepath.Dir(databasePath()), "backups")), Keep: 14}
+	return s, nil
+}
+
+// copies are the backups of this client.
+func (c *client) copies(db *database.DB) *backup.Service {
+	s := &backup.Service{DB: db, Dir: cmp.Or(os.Getenv("FLINT_BACKUPS"), filepath.Join(filepath.Dir(databasePath()), "backups")), Keep: 14,
+		Product: c.product(), Client: c.cfg.Brand.Name, Version: config.Version, Folder: c.folder, Hook: os.Getenv("FLINT_BACKUP_HOOK")}
 	if keep, err := strconv.Atoi(os.Getenv("FLINT_BACKUP_KEEP")); err == nil && keep > 0 {
-		copies.Keep = keep
+		s.Keep = keep
 	}
-	if copies.Dir == "off" {
-		copies.Dir = ""
+	if s.Dir == "off" {
+		s.Dir = ""
 	}
-	return s, copies, nil
+	return s
 }
 
 var isBase = regexp.MustCompile(`^((/[\w.-]+)+)?$`)
+var isCookie = regexp.MustCompile(`^[\w-]*$`)
 
 func serve(ctx context.Context, _ []string) error {
 	c, err := readClient()
 	if err != nil {
 		return err
 	}
-	s, copies, err := c.open(ctx)
+	release, err := occupy(databasePath())
+	if err != nil {
+		return err
+	}
+	defer release()
+	s, err := c.open(ctx)
 	if err != nil {
 		return err
 	}
 	defer s.DB.Close()
+	copies := c.copies(s.DB)
 
 	// Files next to the configuration, such as the client's logo, win over the built-in ones.
 	handler := &web.Server{Config: s.Config, Answer: s.Answer, Files: []fs.FS{os.DirFS(filepath.Join(c.folder, "public")), app.Dist()},
-		Base: os.Getenv("FLINT_BASE"), TrustProxy: os.Getenv("FLINT_TRUST_PROXY") == "1", FrameAncestors: os.Getenv("FLINT_FRAME_ANCESTORS"),
+		Base: os.Getenv("FLINT_BASE"), Cookie: os.Getenv("FLINT_COOKIE"), TrustProxy: os.Getenv("FLINT_TRUST_PROXY") == "1", FrameAncestors: os.Getenv("FLINT_FRAME_ANCESTORS"),
 		Ready: func(ctx context.Context) error { _, err := database.One[int](ctx, s.DB, "SELECT 1"); return err }}
 	if !isBase.MatchString(handler.Base) {
 		return errors.New("FLINT_BASE phải có dạng /ban-hang")
+	}
+	if !isCookie.MatchString(handler.Cookie) {
+		return errors.New("FLINT_COOKIE chỉ gồm chữ không dấu, số, _ và -")
 	}
 	setup := ""
 	if s.Access == nil {
@@ -135,7 +169,7 @@ func serve(ctx context.Context, _ []string) error {
 			return err
 		}
 	} else {
-		gate := &signin.Accounts{Service: s.Access, Sessions: session.Store{DB: s.DB}, Backups: copies}
+		gate := &signin.Accounts{Service: s.Access, Sessions: session.Store{DB: s.DB}, Backups: copies, Opened: func() { os.Remove(codeFile()) }}
 		if secret := os.Getenv("FLINT_HOST_SECRET"); secret != "" {
 			gate.Host = &signin.Host{Secret: secret}
 		}
@@ -146,10 +180,17 @@ func serve(ctx context.Context, _ []string) error {
 		if err != nil {
 			return err
 		}
-		setup = gate.Prepare(needed && gate.Host == nil)
+		if setup = gate.Prepare(needed && gate.Host == nil && !c.cfg.Demo.Enabled); setup != "" {
+			err = os.WriteFile(codeFile(), []byte(setup+"\n"), 0o600)
+		} else if err = os.Remove(codeFile()); errors.Is(err, os.ErrNotExist) {
+			err = nil
+		}
+		if err != nil {
+			return err
+		}
 		handler.Gate = gate
 	}
-	if !c.cfg.Demo.Enabled {
+	if !c.cfg.Demo.Enabled && os.Getenv("FLINT_BACKUP_DAILY") != "0" {
 		go copies.Daily(ctx)
 	}
 
@@ -158,12 +199,13 @@ func serve(ctx context.Context, _ []string) error {
 	if err != nil {
 		return err
 	}
-	slog.Info("listening", "address", "http://"+listener.Addr().String()+handler.Base+"/", "name", s.Config.Get().Brand.Name, "modules", c.cfg.Modules, "demo", c.cfg.Demo.Enabled)
+	slog.Info("listening", "address", "http://"+listener.Addr().String()+handler.Base+"/", "name", s.Config.Get().Brand.Name, "modules", c.cfg.Modules, "demo", c.cfg.Demo.Enabled, "version", config.Version)
 	if setup != "" {
 		fmt.Println("Lần đầu chạy. Mở trang trên và nhập mã thiết lập:", setup)
 	}
 	failed := make(chan error, 1)
 	go func() { failed <- server.Serve(listener) }()
+	go watchdog(ctx, handler.Ready)
 	select {
 	case err := <-failed:
 		return err
@@ -172,73 +214,4 @@ func serve(ctx context.Context, _ []string) error {
 		defer cancel()
 		return server.Shutdown(closing)
 	}
-}
-
-func setPassword(ctx context.Context, args []string) error {
-	if len(args) != 1 || args[0] == "" {
-		return errors.New(usage)
-	}
-	c, err := readClient()
-	if err != nil {
-		return err
-	}
-	if !c.cfg.WithAccounts() {
-		verifier, err := password.Hash(args[0])
-		fmt.Println("FLINT_PASSWORD_VERIFIER=" + verifier)
-		return err
-	}
-	s, _, err := c.openExisting(ctx)
-	if err != nil {
-		return err
-	}
-	defer s.DB.Close()
-	name, fresh, err := s.Access.ResetPassword(ctx, args[0])
-	if err != nil {
-		return err
-	}
-	fmt.Printf("Mật khẩu mới của %s: %s\nĐăng nhập rồi đổi lại ngay.\n", name, fresh)
-	return nil
-}
-
-func (c *client) openExisting(ctx context.Context) (*suite.Suite, *backup.Service, error) {
-	if _, err := os.Stat(databasePath()); err != nil {
-		return nil, nil, fmt.Errorf("không thấy %s", databasePath())
-	}
-	return c.open(ctx)
-}
-
-func makeBackup(ctx context.Context, _ []string) error {
-	c, err := readClient()
-	if err != nil {
-		return err
-	}
-	s, copies, err := c.openExisting(ctx)
-	if err != nil {
-		return err
-	}
-	defer s.DB.Close()
-	name, err := copies.Make(ctx)
-	if err == nil {
-		fmt.Println("Đã sao lưu:", filepath.Join(copies.Dir, name))
-	}
-	return err
-}
-
-func restore(ctx context.Context, args []string) error {
-	if len(args) != 1 {
-		return errors.New(usage)
-	}
-	if connection, err := net.DialTimeout("tcp", address(), 2*time.Second); err == nil {
-		connection.Close()
-		return fmt.Errorf("có chương trình đang chạy ở %s, dừng máy chủ trước khi khôi phục", address())
-	}
-	aside, err := backup.Restore(ctx, args[0], databasePath())
-	if err != nil {
-		return fmt.Errorf("chưa khôi phục được: %w", err)
-	}
-	fmt.Println("Đã khôi phục từ", args[0])
-	if aside != "" {
-		fmt.Println("Dữ liệu cũ còn ở", aside)
-	}
-	return nil
 }

@@ -45,6 +45,7 @@ type Currency struct {
 }
 type Config struct {
 	Modules            []string          `json:"modules"`
+	Accounts           bool              `json:"accounts"` // an account for everyone; the products that sell always have them, Flint Kho when this is on
 	Brand              Brand             `json:"brand"`
 	Labels             Labels            `json:"labels"`
 	Currency           Currency          `json:"currency"`
@@ -94,7 +95,7 @@ type Selling struct {
 
 // CRM is what looking after customers adds.
 type CRM struct {
-	SalesPages  bool       `json:"salesPages"` // show the pages of the sales module in the menu
+	SalesPages  bool       `json:"salesPages"` // orders, deliveries, debts and stock; without them a quote that is agreed on is the sale
 	POS         bool       `json:"pos"`        // and the till among them
 	Pipeline    []Stage    `json:"pipeline"`   // the steps of a sale
 	Sources     []string   `json:"sources"`
@@ -187,7 +188,9 @@ func (c *Config) Clock() kernel.Clock { return kernel.Clock{OffsetMinutes: c.UTC
 func (c *Config) Has(module string) bool { return slices.Contains(c.Modules, module) }
 
 // WithAccounts reports whether everyone signs in with an account of their own.
-func (c *Config) WithAccounts() bool { return c.Sells() || c.Has("gara") }
+func (c *Config) WithAccounts() bool {
+	return c.Accounts || c.Sells() || c.Has("gara")
+}
 
 // Sells reports whether the product has the sales module. The CRM is built on it.
 func (c *Config) Sells() bool { return c.Has("banhang") || c.Has("crm") }
@@ -238,13 +241,20 @@ func Parse(raw []byte) (*Config, error) {
 		PaymentMethods: []string{"Tiền mặt", "Chuyển khoản"},
 		Selling: Selling{Layout: "side", WalkInCustomer: "KHACHLE", CustomerGroups: []Group{{"retail", "Khách lẻ", 0}}, FailedDeliveryReason: "Giao không thành công", PriceRounding: 1, TaxRates: []float64{0},
 			QuoteValidDays: 7, CreditLimit: "warn", ShowProfit: true, WarehousePages: true, SaleIssueReason: "sale", TransferMethod: "Chuyển khoản", Shifts: "optional"},
-		CRM: CRM{SalesPages: true, SleepDays: 60, Intake: Intake{Assign: "none", CallMinutes: 15}, Sources: []string{"Facebook", "Zalo", "Website", "Giới thiệu", "Khách cũ"},
+		CRM: CRM{SleepDays: 60, Intake: Intake{Assign: "none", CallMinutes: 15}, Sources: []string{"Facebook", "Zalo", "Website", "Giới thiệu", "Khách cũ"},
 			LostReasons: []string{"Giá cao", "Chọn bên khác", "Chưa có nhu cầu", "Không liên lạc được"}, Outcomes: []string{"Nghe máy", "Không nghe máy", "Hẹn gọi lại", "Quan tâm", "Không quan tâm"},
 			Pipeline: []Stage{{"new", "Mới", 10, 2, ""}, {"talk", "Đang trao đổi", 30, 7, ""}, {"quote", "Đã báo giá", 50, 7, "quote"}, {"deal", "Đang chốt", 80, 7, ""}}},
-		Garage: Garage{RepairIssueReason: "repair", RemindDays: 14, OpenFrom: 8, OpenTo: 18, VehicleTypes: []VehicleType{{"car", "Ô tô", 5000, 6}, {"bike", "Xe máy", 3000, 3}}},
+		Garage: Garage{RepairIssueReason: "repair", RemindDays: 14, OpenFrom: 8, OpenTo: 18, Booking: Booking{Days: 14, Notice: 2}, VehicleTypes: []VehicleType{{"car", "Ô tô", 5000, 6}, {"bike", "Xe máy", 3000, 3}}},
 	}
 	if err := json.Unmarshal(raw, c); err != nil {
 		return nil, fmt.Errorf("configuration: %w", err)
+	}
+	// The CRM alone has customers, deals and quotes. Orders, deliveries and debts come with the sales module.
+	var said struct {
+		SalesPages *bool `json:"salesPages"`
+	}
+	if json.Unmarshal(raw, &said) == nil && said.SalesPages == nil {
+		c.SalesPages = !c.Has("crm") || c.Has("banhang")
 	}
 	for _, m := range c.Modules {
 		if !slices.Contains(known, m) {
@@ -279,6 +289,9 @@ func Parse(raw []byte) (*Config, error) {
 		if *list == nil {
 			*list = []string{}
 		}
+	}
+	if c.Booking.Closed == nil {
+		c.Booking.Closed = []int{}
 	}
 	if c.CarePlans == nil {
 		c.CarePlans = []CarePlan{}

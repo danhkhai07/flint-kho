@@ -101,6 +101,15 @@ func Picture(raw json.RawMessage) (any, bool) {
 	return v, ok && len(v) < 300_000 && picture.MatchString(v)
 }
 
+// Weekdays is a list of days of the week, Sunday is 0. One day at least has to stay.
+func Weekdays(raw json.RawMessage) (any, bool) {
+	list, ok := read[[]int](raw)
+	out := slices.Clone(list)
+	slices.Sort(out)
+	out = append([]int{}, slices.Compact(out)...)
+	return out, ok && len(out) < 7 && !slices.ContainsFunc(out, func(d int) bool { return d < 0 || d > 6 })
+}
+
 func Rates(raw json.RawMessage) (any, bool) {
 	list, ok := read[[]kernel.Num](raw)
 	out := []float64{}

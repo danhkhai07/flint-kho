@@ -129,7 +129,11 @@ func (d *Document) Revise(t Terms, p kernel.Precision) error {
 			return err
 		}
 		lines[i] = line
-		subtotal += kernel.Round(line.Qty * float64(line.UnitCost))
+		worth, err := kernel.Worth(line.Qty*float64(line.UnitCost), lt.Item.Code)
+		if err != nil {
+			return err
+		}
+		subtotal += worth
 	}
 	var discount, paid int64
 	if d.Type == Receipt {
@@ -168,7 +172,10 @@ func (d *Document) line(t LineTerms, p kernel.Precision) (Line, error) {
 		return line, err
 	}
 	if d.Type.HasSupplier() {
-		if line.UnitCost, err = t.UnitCost.Money(t.Item.Code + " đơn giá"); err != nil {
+		// Who may not see costs sends a draft back without them: its prices stay.
+		if i := slices.IndexFunc(d.Lines, func(l Line) bool { return l.ItemID == t.Item.ID }); i >= 0 && !t.UnitCost.Filled() {
+			line.UnitCost = d.Lines[i].UnitCost
+		} else if line.UnitCost, err = t.UnitCost.Money(t.Item.Code + " đơn giá"); err != nil {
 			return line, err
 		}
 	}
@@ -225,7 +232,11 @@ func (d *Document) Complete(cards Cards, now string) error {
 		if err != nil {
 			return err
 		}
-		value += line.Qty * float64(line.UnitCost)
+		worth := line.Qty * float64(line.UnitCost)
+		if _, err := kernel.Worth(worth, card.Item.Code); err != nil {
+			return err
+		}
+		value += worth
 	}
 	if !d.Type.HasSupplier() {
 		d.Subtotal = kernel.Round(value)
@@ -254,6 +265,8 @@ func (d *Document) Cancel(cards Cards, moves []Movement, now string) error {
 				}
 			case m.Delta < 0 && d.Type != Transfer: // goods come back at the cost they left with
 				card.AverageIn(-m.Delta, float64(m.UnitCost))
+			case d.Type == Count && m.Delta > 0: // goods that a count found never were there
+				card.AverageOut(m.Delta, m.UnitCost, nil)
 			}
 			if err := card.move(m.WarehouseID, -m.Delta, m.UnitCost, now, true); err != nil {
 				return err

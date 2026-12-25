@@ -50,7 +50,7 @@ function bridge(db: Database) {
     } } satisfies Bridge };
 }
 
-const STORES: Record<string, string> = { kho: 'flint-kho:', banhang: 'flint-ban-hang:v4:', crm: 'flint-crm:v1:', gara: 'flint-gara:v2:' };
+const STORES: Record<string, string> = { kho: 'flint-kho:', banhang: 'flint-ban-hang:v4:', crm: 'flint-crm:v2:', gara: 'flint-gara:v3:' };
 
 async function boot() {
   const go = new Go();
@@ -58,7 +58,7 @@ async function boot() {
     initSqlJs({ locateFile: () => sqlUrl }), WebAssembly.instantiateStreaming(fetch(flintUrl), go.importObject), text('/demo-config.json'), text('/demo-seed.json')]);
   void go.run(wasm.instance); // stays running, waiting for calls
   const { modules, brand } = JSON.parse(config) as { modules: string[]; brand: { name: string } };
-  const store = (STORES[modules[0] ?? ''] ?? 'flint:') + brand.name; // the name the JavaScript demo used, so visitors keep their data
+  const store = (STORES[modules[0] ?? ''] ?? 'flint:') + brand.name; // a new number gives visitors the new sample data
   const saved = await idb<Uint8Array | undefined>(store, 'readonly', (s) => s.get('main')).catch(() => undefined);
   const open = (data?: Uint8Array) => {
     const db = new SQL.Database(data);
@@ -79,13 +79,16 @@ async function boot() {
 }
 
 let ready: ReturnType<typeof boot> | undefined;
+// The garage in one tab and its booking page in another share the stored copy: when one saves, the others read it again.
+const tabs = 'BroadcastChannel' in window ? new BroadcastChannel('flint-demo' + BASE) : null;
+if (tabs) tabs.onmessage = () => { ready = undefined; window.dispatchEvent(new Event('flint-changed')); };
 let last: Promise<void> = Promise.resolve();
 
 export async function send(path: string, method: string, data: unknown, key: string): Promise<Reply> {
   try {
     const { program, persist } = await (ready ??= boot());
     const out = program.handle(method, path, data === undefined ? '' : JSON.stringify(data), key, demoRole());
-    if (method !== 'GET') await (last = last.then(persist)); // one save at a time, the newest copy last
+    if (method !== 'GET') await (last = last.then(persist).then(() => tabs?.postMessage('saved'))); // one save at a time, the newest copy last
     return { status: out.status, body: out.type.includes('json') ? JSON.parse(out.body) : out.body };
   } catch (error) {
     console.error(error);

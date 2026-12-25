@@ -10,9 +10,9 @@ import (
 	"log/slog"
 	"mime"
 	"net/http"
-	"net/url"
 	"path"
 	"strings"
+	"time"
 
 	"flintsoftware.vn/flint-kho/internal/kernel"
 	"flintsoftware.vn/flint-kho/internal/platform/config"
@@ -27,6 +27,7 @@ type Server struct {
 	Files          []fs.FS                                                                               // looked through in order: the client's own files first, then the built web app
 	Base           string                                                                                // where the app lives on the site, such as /ban-hang; usually empty
 	TrustProxy     bool                                                                                  // behind Caddy, Nginx or a tunnel, which say who the visitor is
+	Cookie         string                                                                                // name of the cookie; another one for each app on the same host, because browsers do not tell ports apart
 	FrameAncestors string                                                                                // sites that may show the app in a frame
 	Ready          func(ctx context.Context) error
 }
@@ -45,7 +46,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	defer func() {
 		if e := recover(); e != nil {
 			slog.Error("panic", "method", r.Method, "path", r.URL.Path, "error", e)
-			reply(w, router.Response{Status: 500, Body: router.ErrorReply{Error: "Có lỗi xảy ra, hãy thử lại."}})
+			reply(w, r, router.Response{Status: 500, Body: router.ErrorReply{Error: "Có lỗi xảy ra, hãy thử lại."}})
 		}
 	}()
 	if s.Base != "" {
@@ -69,7 +70,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		io.WriteString(w, "ok")
 	case strings.HasPrefix(r.URL.Path, "/api/"):
 		h.Set("Cache-Control", "no-store")
-		reply(w, s.api(w, r))
+		reply(w, r, s.api(w, r))
 	case r.Method != http.MethodGet && r.Method != http.MethodHead:
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 	case r.URL.Path == "/manifest.webmanifest":
@@ -81,7 +82,14 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func reply(w http.ResponseWriter, res router.Response) {
+func reply(w http.ResponseWriter, r *http.Request, res router.Response) {
+	if res.File != "" {
+		w.Header().Set("Content-Type", res.Type)
+		w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": res.Filename}))
+		http.NewResponseController(w).SetWriteDeadline(time.Now().Add(time.Hour)) // a slow line needs longer than a page does
+		http.ServeFile(w, r, res.File)
+		return
+	}
 	if text, ok := res.Body.(string); ok && res.Type != "" {
 		w.Header().Set("Content-Type", res.Type)
 		if res.Filename != "" {
@@ -100,7 +108,7 @@ func reply(w http.ResponseWriter, res router.Response) {
 }
 
 func (s *Server) api(w http.ResponseWriter, r *http.Request) router.Response {
-	visit := &Visit{Request: &router.Request{Method: r.Method, Path: r.URL.Path, Query: r.URL.Query()}, W: w, R: r, base: s.Base, trustProxy: s.TrustProxy}
+	visit := &Visit{Request: &router.Request{Method: r.Method, Path: r.URL.Path, Query: r.URL.Query()}, W: w, R: r, base: s.Base, cookie: cmp.Or(s.Cookie, "flint_session"), trustProxy: s.TrustProxy}
 	req := visit.Request
 	fail := func(err error) router.Response { return router.Failure(req, err) }
 	req.Address = visit.address()
@@ -109,7 +117,7 @@ func (s *Server) api(w http.ResponseWriter, r *http.Request) router.Response {
 			return res
 		}
 	}
-	if r.Method != http.MethodGet && !s.sameSite(r) {
+	if r.Method != http.MethodGet && !visit.SameSite() {
 		return fail(kernel.Refuse(kernel.KindForbidden, "Yêu cầu không hợp lệ."))
 	}
 	limit := int64(maxBody)
@@ -137,20 +145,6 @@ func (s *Server) api(w http.ResponseWriter, r *http.Request) router.Response {
 		return fail(kernel.Refuse(kernel.KindUnauthorized, "Đăng nhập để tiếp tục."))
 	}
 	return s.Answer(r.Context(), req, person)
-}
-
-// sameSite refuses writes sent from another site. Programs that are not browsers send no Origin.
-func (s *Server) sameSite(r *http.Request) bool {
-	origin := r.Header.Get("Origin")
-	if origin == "" {
-		return true
-	}
-	host := r.Host
-	if named, _, _ := strings.Cut(r.Header.Get("X-Forwarded-Host"), ","); s.TrustProxy && named != "" {
-		host = strings.TrimSpace(named)
-	}
-	u, err := url.Parse(origin)
-	return err == nil && u.Host != "" && u.Host == host
 }
 
 func (s *Server) file(w http.ResponseWriter, r *http.Request) {

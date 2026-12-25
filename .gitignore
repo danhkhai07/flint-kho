@@ -7,4 +7,6 @@
 /web/src/demo/flint.wasm
 *.sqlite
 *.sqlite-*
+*.sqlite.*
 .wrangler/
+/release/

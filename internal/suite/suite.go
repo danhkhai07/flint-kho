@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 
 	"flintsoftware.vn/flint-kho/internal/access"
 	"flintsoftware.vn/flint-kho/internal/inventory"
@@ -36,6 +37,7 @@ type Suite struct {
 	numbers  numbering.Numbering
 	seed     []byte
 	tables   []string // to empty before the sample data is loaded again
+	domains  []string // whose tables this program keeps up to date
 }
 
 type part struct {
@@ -56,6 +58,11 @@ func New(ctx context.Context, db *database.DB, cfg *config.Config, file, seed []
 	s.Purchasing.Listen(s.bus)
 	s.tables = append(append([]string{"counters"}, purchasing.Tables...), inventory.Tables...)
 
+	if cfg.Accounts && s.Access == nil {
+		if err := s.addWarehouse(ctx, file); err != nil {
+			return nil, err
+		}
+	}
 	inventory.Routes(s.Router, s.Inventory)
 	purchasing.Routes(s.Router, s.Purchasing)
 
@@ -80,8 +87,15 @@ func (s *Suite) migrate(ctx context.Context, parts ...part) error {
 		if err := s.DB.Migrate(ctx, p.domain, p.steps); err != nil {
 			return err
 		}
+		s.domains = append(s.domains, p.domain)
 	}
 	return nil
+}
+
+// Strange names the parts of the database that belong to a module which is not switched on here.
+func (s *Suite) Strange(ctx context.Context) ([]string, error) {
+	found, err := database.All[string](ctx, s.DB, "SELECT domain FROM schema_versions ORDER BY domain")
+	return slices.DeleteFunc(found, func(d string) bool { return slices.Contains(s.domains, d) }), err
 }
 
 // Answer carries out a request. person is nil in products without accounts.
@@ -98,6 +112,9 @@ func (s *Suite) prepare(ctx context.Context) error {
 		return nil
 	}
 	first := "Cửa hàng"
+	if !s.Config.Get().Sells() {
+		first = "Kho chính"
+	}
 	return s.DB.Tx(ctx, func(ctx context.Context) error {
 		used, err := database.Exists(ctx, s.DB, "SELECT 1 FROM warehouses")
 		if err == nil && !used {

@@ -367,6 +367,9 @@ func (g *Guard) hide(path string, person *config.Person, res router.Response) ro
 	return res
 }
 
+// valued are the warehouse documents whose total is what the goods cost.
+var valued = map[string]bool{"issue": true, "transfer": true, "count": true}
+
 // strip leaves the cost of a parcel alone: that is what the carrier asks, not what the goods cost.
 func (g *Guard) strip(v any, parcel bool) {
 	switch v := v.(type) {
@@ -375,6 +378,10 @@ func (g *Guard) strip(v any, parcel bool) {
 			g.strip(x, parcel)
 		}
 	case map[string]any:
+		if kind, _ := v["type"].(string); valued[kind] && slices.Contains(g.Policy.Secret, "unit_cost") {
+			delete(v, "total")
+			delete(v, "subtotal")
+		}
 		for key, x := range v {
 			if !parcel && slices.Contains(g.Policy.Secret, key) {
 				delete(v, key)

@@ -9,5 +9,5 @@ export const setDemoRole = (role: string) => { memo(() => localStorage.setItem(R
 // What the signed-in person may do. The server decides again on every request; this only hides what would be refused.
 let me: Pick<Person, 'role' | 'can'> = { role: 'owner', can: [] };
 export const setMe = (person: Person | null) => { me = person ?? { role: 'owner', can: [] }; };
-/** 'sell|money' asks for one of them, 'sell&money' for both. */
-export const can = (rule: string) => me.role === 'owner' || rule.split('|').some((part) => part.split('&').every((p) => me.can.includes(p)));
+/** 'sell|money' asks for one of them, 'sell&money' for both, nothing is open to everybody. */
+export const can = (rule: string) => me.role === 'owner' || !rule || rule.split('|').some((part) => part.split('&').every((p) => me.can.includes(p)));

@@ -139,7 +139,7 @@ func (r Reports) Stock(ctx context.Context, f app.StockFilter) ([]app.StockRow, 
 		app.StockLevel
 		Barcode string `json:"barcode"`
 	}](ctx, r.DB, "SELECT i.id,i.code,i.name,i.unit,i.cost,i.price,i.min_stock,i.barcode,c.name AS category, "+qty+
-		" AS qty FROM items i LEFT JOIN categories c ON c.id=i.category_id WHERE i.active=1 "+category+" ORDER BY i.code", args...)
+		" AS qty FROM items i LEFT JOIN categories c ON c.id=i.category_id WHERE (i.active=1 OR EXISTS (SELECT 1 FROM balances b WHERE b.item_id=i.id AND b.qty<>0)) "+category+" ORDER BY i.code", args...)
 	if err != nil {
 		return nil, err
 	}

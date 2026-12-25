@@ -24,6 +24,12 @@ func Open(path string) (*DB, error) {
 	return &DB{sql: db}, db.Ping()
 }
 
+// OpenPlain opens a file as it is, without the settings of a running shop.
+func OpenPlain(path string) (*DB, error) {
+	db, err := sql.Open("sqlite", "file:"+(&url.URL{Path: path}).EscapedPath()+"?_pragma=busy_timeout(10000)")
+	return &DB{sql: db}, err
+}
+
 // OpenCopy opens a file only to look at it.
 func OpenCopy(path string) (*DB, error) {
 	db, err := sql.Open("sqlite", "file:"+(&url.URL{Path: path}).EscapedPath()+"?mode=ro&immutable=1")

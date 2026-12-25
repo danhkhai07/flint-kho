@@ -291,3 +291,14 @@ td > .badge:first-child, dd > .badge:first-child { margin-left: 0; }
 }
 @media (prefers-reduced-motion: reduce) { .sidebar { transition: none; } }
 @media print { .phone { display: none; } }
+
+/* accounts */
+.me { display: flex; flex-wrap: wrap; gap: 8px 14px; padding: 12px 10px; border-top: 1px solid var(--line); }
+.me > div { display: grid; flex: 1 1 100%; } .me .muted { font-size: .82rem; }
+.roles { margin-top: 14px; } .roles .table { margin: 10px 0 14px; } .roles th input { min-width: 110px; font-weight: 600; } .roles input[type="checkbox"] { width: 18px; height: 18px; min-height: 0; accent-color: var(--accent); }
+.roles .table-wrap { margin-bottom: 14px; } .roles .table td { white-space: normal; }
+.more { text-align: center; margin-top: 14px; }
+.logo-field { display: flex; align-items: center; gap: 14px; } .logo-field img { height: 40px; max-width: 180px; object-fit: contain; }
+input[type="color"] { padding: 4px; }
+.tops { align-items: start; } .tops .feed { margin: 10px 0 14px; } .tops .feed a { grid-row: 1 / 3; grid-column: 2; align-self: center; }
+.login .button { min-height: 44px; } .login img { max-width: 100%; object-fit: contain; justify-self: start; }

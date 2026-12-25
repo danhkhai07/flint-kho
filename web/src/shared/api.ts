@@ -44,11 +44,11 @@ export function withParams<T>(path: string, params: Record<string, string | numb
 
 // Lists and overviews seen before show at once while the fresh copy loads. Single documents always load first, because forms start from them.
 const kept = new Map<string, unknown>(); let version = 0;
-const keeps = (path: string) => /^\/api\/(sales\/(overview|stock)|garage\/overview|crm\/[\w-]+|(?!search)[\w-]+)(\?|$)/.test(path);
+const keeps = (path: string) => /^\/api\/(sales\/(overview|stock)|garage\/overview|(crm|hr)\/[\w-]+|(?!search)[\w-]+)(\?|$)/.test(path);
 const forget = () => { kept.clear(); version += 1; };
 
-// Every open list, board and sheet of the CRM reads the same few tables, so one saved change refreshes them all, quietly and in place.
-const LIVE = /^\/api\/(crm|import)\//; const watchers = new Set<() => void>();
+// Every open list, board and sheet of the CRM and of the staff pages reads the same few tables, so one saved change refreshes them all, quietly and in place.
+const LIVE = /^\/api\/(crm|hr|import)\//; const watchers = new Set<() => void>();
 export const refresh = () => watchers.forEach((fn) => fn());
 
 export function useApi<T>(query: Query<T> | null, deps: readonly unknown[] = []) {
@@ -65,7 +65,7 @@ export function useApi<T>(query: Query<T> | null, deps: readonly unknown[] = [])
     return () => { live = false; };
   }, [query, tick, ...deps]);
   const reload = useCallback(() => setTick((t) => t + 1), []);
-  useEffect(() => { if (!query?.startsWith('/api/crm/')) return undefined; watchers.add(reload); return () => { watchers.delete(reload); }; }, [query]);
+  useEffect(() => { if (!query || !LIVE.test(query)) return undefined; watchers.add(reload); return () => { watchers.delete(reload); }; }, [query]);
   return { ...state, reload };
 }
 

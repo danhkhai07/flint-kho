@@ -3,6 +3,7 @@ package access
 import (
 	"context"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -50,9 +51,6 @@ func (s *Service) Audit(ctx context.Context, q url.Values) (*AuditView, error) {
 	add("at>=?", q.Get("from"), 1)
 	add("at<?", q.Get("to"), 1)
 	add("approved_by<>''", q.Get("approved"), 0)
-	if like := strings.TrimSpace(q.Get("q")); like != "" {
-		add("(target LIKE ? OR action LIKE ? OR detail LIKE ?)", "%"+like+"%", 3)
-	}
 	condition := strings.Join(where, " AND ")
 	limit, _ := strconv.Atoi(q.Get("limit"))
 	if limit <= 0 {
@@ -60,14 +58,25 @@ func (s *Service) Audit(ctx context.Context, q url.Values) (*AuditView, error) {
 	}
 	out := &AuditView{}
 	var err error
-	if out.Rows, err = database.All[Entry](ctx, s.DB, "SELECT id,at,user_id,user_name,action,event,target,detail,approved_by FROM audit WHERE "+condition+" ORDER BY id DESC LIMIT "+strconv.Itoa(min(1000, limit)), args...); err != nil {
-		return nil, err
+	const columns = "SELECT id,at,user_id,user_name,action,event,target,detail,approved_by FROM audit WHERE "
+	limit = min(1000, limit)
+	if query := strings.TrimSpace(q.Get("q")); query != "" { // SQLite knows neither accents nor their capitals
+		if out.Rows, err = database.All[Entry](ctx, s.DB, columns+condition+" ORDER BY id DESC", args...); err != nil {
+			return nil, err
+		}
+		out.Rows = slices.DeleteFunc(out.Rows, func(e Entry) bool { return !kernel.Matches(query, e.Target, e.Action, e.Detail) })
+		out.Count = len(out.Rows)
+		out.Rows = out.Rows[:min(limit, len(out.Rows))]
+	} else {
+		if out.Rows, err = database.All[Entry](ctx, s.DB, columns+condition+" ORDER BY id DESC LIMIT "+strconv.Itoa(limit), args...); err != nil {
+			return nil, err
+		}
+		n, err := database.One[int](ctx, s.DB, "SELECT count(*) FROM audit WHERE "+condition, args...)
+		if err != nil {
+			return nil, err
+		}
+		out.Count = *n
 	}
-	n, err := database.One[int](ctx, s.DB, "SELECT count(*) FROM audit WHERE "+condition, args...)
-	if err != nil {
-		return nil, err
-	}
-	out.Count = *n
 	out.Users, err = database.All[string](ctx, s.DB, "SELECT DISTINCT user_name FROM audit ORDER BY user_name")
 	return out, err
 }

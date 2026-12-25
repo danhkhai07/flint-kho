@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"math"
+	"net/netip"
 	"regexp"
 	"slices"
 	"strings"
@@ -159,25 +160,70 @@ func (s *Service) Remember(ctx context.Context, p *config.Person) error {
 	})
 }
 
-// tries slows down guessing, for each name and address by itself.
+// tries slows down guessing: for a name at one address, and for everything that comes from one address.
 type tries struct {
 	mu    sync.Mutex
 	known map[string]try
 }
 type try struct {
-	n     int
-	until time.Time
+	n         int
+	until, at time.Time
+}
+
+const (
+	nameTries    = 5  // wrong passwords for one name before it has to wait
+	addressTries = 30 // and for all names together; a whole shop may share one address
+)
+
+func (t *tries) wait(keys ...string) (longest time.Duration) {
+	for _, key := range keys {
+		longest = max(longest, time.Until(t.known[key].until))
+	}
+	return longest
+}
+
+// wrong makes the next try wait longer each time, up to the given number of seconds.
+func (t *tries) wrong(key string, free int, most float64) {
+	if len(t.known) > 5000 || t.known == nil { // forget what is old, never what is still being guessed
+		fresh := map[string]try{}
+		for k, v := range t.known {
+			if time.Since(v.at) < time.Hour {
+				fresh[k] = v
+			}
+		}
+		t.known = fresh
+	}
+	v := t.known[key]
+	if time.Since(v.at) > time.Hour {
+		v.n = 0
+	}
+	v.at = time.Now()
+	if v.n++; v.n >= free {
+		v.until = v.at.Add(time.Duration(min(most, math.Pow(2, float64(v.n-free))*10)) * time.Second)
+	}
+	t.known[key] = v
+}
+
+// network is the address itself, or the part of an IPv6 address that one household gets.
+func network(address string) string {
+	if ip, err := netip.ParseAddr(address); err == nil && ip.Is6() && !ip.Is4In6() {
+		if p, err := ip.Prefix(64); err == nil {
+			return p.String()
+		}
+	}
+	return address
 }
 
 func (s *Service) CheckPassword(ctx context.Context, username, typed, address string) (*account, error) {
 	s.tries.mu.Lock() // one at a time: checking a password takes memory and time on purpose
 	defer s.tries.mu.Unlock()
-	key := strings.ToLower(username) + "|" + address
-	t := s.tries.known[key]
-	if wait := time.Until(t.until); wait > 0 {
+	username = strings.TrimSpace(username) // or a space more would be a name with new tries
+	from := network(address)
+	key, all := strings.ToLower(username)+"|"+from, "|"+from
+	if wait := s.tries.wait(key, all); wait > 0 {
 		return nil, kernel.Refuse(kernel.KindTooMany, "Sai nhiều lần, thử lại sau %.0f giây.", math.Ceil(wait.Seconds()))
 	}
-	u, err := s.account(ctx, "username=? AND active=1", strings.TrimSpace(username))
+	u, err := s.account(ctx, "username=? AND active=1", username)
 	if err != nil {
 		return nil, err
 	}
@@ -193,13 +239,8 @@ func (s *Service) CheckPassword(ctx context.Context, username, typed, address st
 		delete(s.tries.known, key)
 		return u, nil
 	}
-	if t.n++; t.n >= 5 {
-		t.until = time.Now().Add(time.Duration(min(900, math.Pow(2, float64(t.n-5))*10)) * time.Second)
-	}
-	if len(s.tries.known) > 5000 || s.tries.known == nil {
-		s.tries.known = map[string]try{}
-	}
-	s.tries.known[key] = t
+	s.tries.wrong(key, nameTries, 900)
+	s.tries.wrong(all, addressTries, 60)
 	return nil, kernel.Refuse(kernel.KindUnauthorized, "Tên đăng nhập hoặc mật khẩu không đúng.")
 }
 
@@ -208,7 +249,12 @@ func (s *Service) SignIn(ctx context.Context, username, typed, address string) (
 	if err != nil {
 		return nil, err
 	}
-	_, err = s.DB.Exec(ctx, "UPDATE users SET last_login=? WHERE id=?", kernel.Now(), u.ID)
+	if !s.Demo && password.Outdated(u.Verifier) { // only now is the password known, so only now can it be stored better
+		if u.Verifier, err = password.Hash(typed); err != nil {
+			return nil, err
+		}
+	}
+	_, err = s.DB.Exec(ctx, "UPDATE users SET last_login=?, verifier=? WHERE id=?", kernel.Now(), u.Verifier, u.ID)
 	return s.Person(u.ID, u.Name, u.Username, u.Role), err
 }
 
@@ -337,9 +383,10 @@ func (s *Service) SaveRoles(ctx context.Context, in RolesInput) error {
 	})
 }
 
-// NeedsSetup is true until the shop has its first account.
+// NeedsSetup is true until there is an account that somebody can sign in with. People who came along with sample data
+// or from another web app have no password.
 func (s *Service) NeedsSetup(ctx context.Context) (bool, error) {
-	used, err := database.Exists(ctx, s.DB, "SELECT 1 FROM users")
+	used, err := database.Exists(ctx, s.DB, "SELECT 1 FROM users WHERE verifier<>''")
 	return !used, err
 }
 
@@ -410,7 +457,7 @@ func (s *Service) ResetPassword(ctx context.Context, username string) (name, fre
 		if u == nil {
 			return kernel.NotFound("tài khoản " + username)
 		}
-		name, fresh = u.Name, session.Random(6)
+		name, fresh = u.Name, session.Random(8)
 		active := true
 		if _, err := s.SaveUser(ctx, u.ID, UserInput{Password: fresh, Active: &active}, nil); err != nil {
 			return err
@@ -423,8 +470,8 @@ func (s *Service) ResetPassword(ctx context.Context, username string) (name, fre
 // DemoPeople gives the demo one person per role, so that a visitor can look at the shop as each of them.
 func (s *Service) DemoPeople(ctx context.Context) error {
 	return s.DB.Tx(ctx, func(ctx context.Context) error {
-		needed, err := s.NeedsSetup(ctx)
-		if err != nil || !needed {
+		used, err := database.Exists(ctx, s.DB, "SELECT 1 FROM users")
+		if err != nil || used {
 			return err
 		}
 		people, taken := s.Live.Get().Demo.Users, map[string]bool{}
@@ -447,6 +494,13 @@ func (s *Service) DemoPeople(ctx context.Context) error {
 		_, err = s.Settings.Refresh(ctx)
 		return err
 	})
+}
+
+// KeepDemoPeople turns the people of the sample data into ordinary accounts without a password, so that work given to
+// them keeps its name. Nobody can sign in as them until the owner gives them a password.
+func (s *Service) KeepDemoPeople(ctx context.Context) error {
+	_, err := s.DB.Exec(ctx, "UPDATE users SET username='mau.'||username, active=(role<>'owner') WHERE id LIKE 'demo-%' AND verifier=''")
+	return err
 }
 
 func (s *Service) DemoPerson(ctx context.Context, roleID string) (*config.Person, error) {

@@ -1,0 +1,26 @@
+{
+  "name": "flint-kho",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "check": "tsc && tsc -p tsconfig.sw.json",
+    "build": "npm run check && vite build",
+    "build:demo": "npm run check && vite build --mode demo --outDir dist-demo",
+    "dev": "vite"
+  },
+  "dependencies": {
+    "@fontsource/barlow-condensed": "5.3.0",
+    "@fontsource/be-vietnam-pro": "5.3.0",
+    "qrcode-generator": "2.0.4",
+    "react": "19.2.7",
+    "react-dom": "19.2.7",
+    "sql.js": "1.17.0"
+  },
+  "devDependencies": {
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
+    "@types/sql.js": "1.16.1",
+    "typescript": "7.1.2",
+    "vite": "8.4.5"
+  }
+}

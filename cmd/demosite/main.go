@@ -65,7 +65,8 @@ func build(from, to, layout, accent string) error {
 	}
 	for name, body := range map[string][]byte{"index.html": cfg.BrandPage(page, ""), "manifest.webmanifest": manifest, "demo-config.json": raw, "demo-seed.json": seed,
 		// The addresses of the app are pages too, and scripts keep their type.
-		"_headers": []byte("/assets/*\n  Cache-Control: public, max-age=31536000, immutable\n/sw.js\n  Cache-Control: no-cache\n")} {
+		"assets/404.html": []byte("404\n"), // or a missing file is answered with the page, and kept for a year
+		"_headers":        []byte("/assets/*\n  Cache-Control: public, max-age=31536000, immutable\n/sw.js\n  Cache-Control: no-cache\n")} {
 		if err := os.WriteFile(filepath.Join(to, name), body, 0o644); err != nil {
 			return err
 		}
